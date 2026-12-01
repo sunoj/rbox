@@ -1,0 +1,87 @@
+# Example rbox configuration. Copy to ~/.config/rbox/boxes.toml and edit.
+# Every key is described in docs/configuration.md. Box names are Tailscale hostname prefixes;
+# never put an IP address here. Secrets live in separate one-line files (chmod 600), not in this file.
+
+# --- Fleet-wide scheduling (optional; the values shown are the defaults) -------------------------
+[scheduling]
+wait_budget = 1200     # seconds a busy box keeps repository affinity in `pick`
+min_free_gib = 10      # free-disk floor for admission and reclamation
+cache_ttl = "1d"       # build target lifetime after completion: <N>d or <N>h, zero allowed
+target_cap_gib = 60    # cap for each repository's shared target on every box
+
+[scheduling.target_caps]
+# Repository overrides in GiB; other repositories use target_cap_gib.
+# demo = 12
+
+[scheduling.preferred]
+# Repository name -> box tried first by automatic selection.
+# demo = "box-a"
+
+# --- Boxes (at least one is required) ------------------------------------------------------------
+[[box]]
+name = "box-a"         # Tailscale hostname prefix
+admin = "root"         # used only by `ensure`
+user = "builder"       # non-root build account, created by `ensure`
+jobs = 4               # parallelism inside a job
+slots = 1              # jobs the box runs at once
+repo_slots = 1         # durable tasks per repository at once; at most slots
+priority = 0           # lower wins in `pick`
+packages = ["clang", "lld", "rsync", "git", "build-essential", "pkg-config", "libssl-dev"]
+tools = { rust = "stable", foundry = "stable", node = "22", playwright = "1.56.1" }
+# exclude_repos = ["demo"]                  # repository names this box refuses
+# after_ensure = ["echo", "ensured {node}"] # local command run after every successful ensure
+# Optional HTTPS wake; min_interval is seconds between requests, 0 sends on every eligible command.
+# wake = { url = "https://example.com/hooks/box-a", token_file = "~/.config/rbox/wake/box-a.token", min_interval = 600 }
+
+[[box]]
+name = "box-b"
+distro = "arch"        # debian (default) or arch; packages use native names
+min_free_gib = 3       # override the fleet floor for a smaller disk
+priority = 1
+jobs = 4
+packages = ["base-devel", "openssl", "pkgconf", "lld", "rsync"]
+tools = { rust = "stable" }
+
+# --- Optional: stable DNS names after a reset (docs/resolution.md#stable-names) ------------------
+# [tailscale]
+# tailnet = "-"
+# oauth_client_id = "k000example"
+# oauth_secret_file = "~/.config/rbox/ts-oauth-secret"
+
+# --- Optional: other box types ---------------------------------------------------------------------
+# Low-trust Instabox and Simular boxes: docs/low-trust-boxes.md
+# [instabox]
+# api_key_file = "~/.config/rbox/instabox-api-key"
+#
+# [[box]]
+# name = "box-c"
+# via = "instabox"
+# machine = "machine-id"
+# trust = "low"
+# repos = ["demo"]     # repositories allowed to reach this box
+# env_allow = ["CI"]   # --env names allowed
+
+# Google Colab runtimes: docs/colab-boxes.md
+# [colab]
+# cli = "~/.local/share/colab-cli-venv/bin/colab"
+#
+# [[box]]
+# name = "box-e"
+# via = "colab"
+# machine = "rbox-box-e"
+# jobs = 2
+# gpu = "T4"
+
+# Devin session VMs on Tailscale: docs/devin-boxes.md
+# [devin]
+# api_key_file = "~/.config/rbox/devin-api-key"
+# org = "org-0123456789abcdef0123456789abcdef"
+#
+# [[box]]
+# name = "box-d"
+# devin = { session = "0123456789abcdef0123456789abcdef", awake_hours = 2 }
+
+# --- Optional: HiBoss status cards (docs/hiboss-node.md) -------------------------------------------
+# [hiboss]
+# server = "https://hiboss.example.com"
+# binary = "~/Downloads/hiboss-linux-x86_64"

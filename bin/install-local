@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+# Install a committed, credential-scanned runtime and atomically switch the local CLI entry point.
+# Keeps prior runtimes intact so already running clients continue using their original source files.
+# Restarts a registered completion receiver so it serves the newly installed runtime.
+import io
+import os
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+
+import sys
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from rbox import runner
+from rbox.results import service
+
+
+def extract(data: bytes, destination: Path) -> None:
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for member in archive:
+            path = Path(member.name)
+            if path.is_absolute() or ".." in path.parts or not (member.isfile() or member.isdir()):
+                raise ValueError("Unsupported installation archive member")
+            target = destination / path
+            if member.isdir():
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            target.parent.mkdir(parents=True, exist_ok=True)
+            source = archive.extractfile(member)
+            if source is None:
+                raise ValueError("Missing installation archive member")
+            with source:
+                target.write_bytes(source.read())
+            target.chmod(member.mode & 0o777)
+
+
+def prepare(releases: Path, revision: str) -> Path:
+    result = runner.run(["git", "archive", revision, "bin/rbox", "rbox", "bootstrap", "docs", "LICENSE",
+                         "README.md", "RUNNING.md", "TASKS.md", "WAKE.md", "CHANGELOG.md"], cwd=ROOT).check()
+    with tempfile.TemporaryDirectory(prefix="install-", dir=releases) as temporary:
+        staging = Path(temporary)
+        extract(result.stdout, staging)
+        (staging / "REVISION").write_text(revision + "\n")
+        guard = Path.home() / ".local/bin/security-guard"
+        checked = runner.run([str(guard), "artifact", str(staging), "--repo", str(ROOT)], timeout=120)
+        checked.check()
+        print(checked.stdout.decode().strip())
+        release = releases / f"{revision[:12]}-{time.time_ns()}"
+        staging.rename(release)
+    return release
+
+
+def main() -> None:
+    if runner.run(["git", "status", "--porcelain"], cwd=ROOT).check().stdout:
+        raise ValueError("Commit changes before installing a runtime")
+    revision = runner.run(["git", "rev-parse", "HEAD"], cwd=ROOT).check().stdout.decode().strip()
+    prefix = Path.home() / ".local"
+    releases = prefix / "share/rbox/releases"
+    releases.mkdir(parents=True, exist_ok=True)
+    entry = prefix / "bin/rbox"
+    if entry.exists() and not entry.is_symlink():
+        raise ValueError("Local rbox entry point is not a managed symlink")
+    release = prepare(releases, revision)
+    temporary = entry.with_name(f".rbox-{os.getpid()}")
+    try:
+        temporary.symlink_to(release / "bin/rbox")
+        os.replace(temporary, entry)
+    finally:
+        temporary.unlink(missing_ok=True)
+    runner.run([str(entry), "--help"]).check()
+    print(f"Installed rbox {revision} at {release}")
+    if service.restart():
+        print("Restarted the completion receiver on the installed runtime")
+
+
+if __name__ == "__main__":
+    main()

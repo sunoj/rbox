@@ -1,0 +1,229 @@
+<!doctype html>
+<!-- rbox project site: a single static page with no fonts or external requests. -->
+<!-- The only script copies the agent prompt to the clipboard. -->
+<!-- Content mirrors README.md; update both when the quick start or requirements change. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rbox — remote build boxes that survive being reset</title>
+<meta name="description" content="Run builds and tests on throw-away Linux machines. rbox resolves boxes by name, detects resets, restores the declared toolchain and never reruns a job whose outcome is unknown.">
+<meta name="color-scheme" content="dark light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e1512'/%3E%3Cpath d='M9 11l6 5-6 5' fill='none' stroke='%235ee6a8' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M17 22h7' stroke='%235ee6a8' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#top"><span class="prompt">&gt;_</span> rbox</a>
+  <nav>
+    <a href="#how">How it works</a>
+    <a href="#agent">For agents</a>
+    <a href="#start">Quick start</a>
+    <a href="#boxes">Box types</a>
+    <a href="https://github.com/sunoj/rbox#documentation">Docs</a>
+    <a class="pill" href="https://github.com/sunoj/rbox">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+<section class="hero">
+  <p class="eyebrow">Open source · MIT · Python standard library only</p>
+  <h1>Remote build boxes that <em>survive being reset</em>.</h1>
+  <p class="lede">Throw-away build machines get wiped without notice: new host key, new address,
+  no toolchain. <code>rbox</code> hides all three, so a reset costs one automatic restore
+  instead of an afternoon.</p>
+  <p class="cta">
+    <a class="button" href="#start">Get started</a>
+    <a class="button ghost" href="https://github.com/sunoj/rbox">View source</a>
+  </p>
+  <pre class="term" aria-label="Example commands"><span class="d"># box-a was wiped overnight. The same command still works:</span>
+<span class="d"># rbox detects the reset, restores the toolchain, then runs.</span>
+<span class="c">$</span> rbox exec box-a . -- cargo test
+
+<span class="d"># or freeze it now, deliver when the box is back, and disconnect</span>
+<span class="c">$</span> task=$(rbox submit box-a . -- cargo build --release)
+<span class="c">$</span> rbox resume "$task"
+<span class="c">$</span> rbox task "$task" --wait</pre>
+</section>
+
+<section id="how">
+  <h2>What a reset breaks, and what rbox does about it</h2>
+  <div class="grid three">
+    <article>
+      <h3>The address changes</h3>
+      <p>A box is declared by name and resolved on every command. An IP never appears in your
+      config or your scripts.</p>
+    </article>
+    <article>
+      <h3>The host key changes</h3>
+      <p>With the default <a href="https://tailscale.com">Tailscale</a> SSH transport the tailnet
+      authenticates the machine. A new identity is reported as a reset, not as a
+      <code>known_hosts</code> warning to click through.</p>
+    </article>
+    <article>
+      <h3>The toolchain is gone</h3>
+      <p>Each box lists its packages and tools in one TOML file. <code>rbox ensure</code> restores
+      them idempotently, and work commands run it for you after a reset.</p>
+    </article>
+  </div>
+</section>
+
+<section>
+  <h2>Built for unattended work</h2>
+  <div class="grid two">
+    <article>
+      <h3>Durable tasks</h3>
+      <p><code>rbox submit</code> freezes the checkout and command locally;
+      <code>rbox resume</code> delivers them once the box is reachable. The box runs the task
+      without the client. Status, logs and declared output files are fetched later by task id.</p>
+    </article>
+    <article>
+      <h3>Never reruns blindly</h3>
+      <p>If a box is lost mid-job, rbox reconnects to the original job and returns its real exit
+      code. When the outcome cannot be known it says so with a dedicated exit code instead of
+      running your command twice.</p>
+    </article>
+    <article>
+      <h3>Incremental sync</h3>
+      <p>Checkouts travel as small Git bundles plus your staged and unstaged edits. Later syncs
+      send only new commits. Submodules follow at their checked-out commit.</p>
+    </article>
+    <article>
+      <h3>Disk that looks after itself</h3>
+      <p>Build targets are shared per repository with a lifetime and a size cap. An hourly loop
+      and admission-time checks reclaim expired work before a build runs out of space.</p>
+    </article>
+    <article>
+      <h3>Nothing to pre-install on the box</h3>
+      <p>The box needs an SSH-capable transport and Python 3.11. rbox streams its own helper scripts over
+      the connection and runs them as an unprivileged build user, with no init system.</p>
+    </article>
+    <article>
+      <h3>Small enough to read</h3>
+      <p>Python standard library only, no build step, no file over 300 lines. Clone it,
+      link one script onto your PATH, and it runs.</p>
+    </article>
+  </div>
+</section>
+
+<section id="agent">
+  <h2>Copy to your agent</h2>
+  <p class="note">Using a coding agent? Paste this into it. The agent installs rbox, writes the
+  config with you, and from then on runs builds and tests on your boxes instead of your laptop.</p>
+  <div class="copy">
+    <button type="button" id="copy-agent" class="button">Copy prompt</button>
+<pre id="agent-prompt">Set up rbox (https://github.com/sunoj/rbox) on this machine and use it for builds and tests.
+
+1. Install: clone the repository, then symlink its bin/rbox into a directory on my PATH
+   (for example ~/.local/bin). It needs Python 3.11+ and git; there is nothing to build.
+2. Read README.md and docs/configuration.md in the clone before changing anything.
+3. Ask me which boxes to use and how each is reached (Tailscale by default; Instabox,
+   Simular and Colab are also supported). Write ~/.config/rbox/boxes.toml starting from
+   examples/boxes.toml. Never put an IP address or a secret in that file; secrets go in
+   separate one-line files with mode 0600.
+4. Run `rbox doctor`, then `rbox ensure &lt;box&gt;` for each box and `rbox list`. Show me the
+   output and stop if anything fails.
+
+After setup, run heavy commands on a box instead of locally:
+- Short work: `rbox exec &lt;box&gt; . -- &lt;command&gt;` streams the log and exits with the job's code.
+- Long work: `task=$(rbox submit &lt;box&gt; . -- &lt;command&gt;)`, `rbox resume "$task"`,
+  `rbox task "$task" --wait`, then `rbox task-log "$task"`. Keep the task id.
+- Exit code 76 means the box was lost and the job's outcome is unknown. Do not rerun the
+  command on your own; tell me and ask.
+- Use `rbox &lt;command&gt; --help` for options, and never address a box by IP.</pre>
+  </div>
+</section>
+
+<section id="start">
+  <h2>Quick start</h2>
+  <p class="note">Needs Python 3.11+ and <code>git</code> on macOS or Linux, plus a Debian,
+  Ubuntu or Arch box. These steps use the default transport: a logged-in <code>tailscale</code>
+  CLI and a box on the same tailnet with Tailscale SSH enabled. Tailscale is optional; see
+  <a href="#boxes">box types</a> for the others.</p>
+  <ol class="steps">
+    <li>
+      <h3>Install</h3>
+<pre><span class="c">$</span> git clone https://github.com/sunoj/rbox.git
+<span class="c">$</span> mkdir -p ~/.local/bin
+<span class="c">$</span> ln -s "$PWD/rbox/bin/rbox" ~/.local/bin/rbox
+<span class="c">$</span> rbox doctor</pre>
+    </li>
+    <li>
+      <h3>Describe a box</h3>
+<pre><span class="d"># ~/.config/rbox/boxes.toml</span>
+[[box]]
+name = "box-a"   <span class="d"># the box's Tailscale hostname, never an IP</span>
+packages = ["build-essential", "git", "rsync", "pkg-config", "libssl-dev"]
+tools = { rust = "stable" }</pre>
+    </li>
+    <li>
+      <h3>Restore its environment</h3>
+<pre><span class="c">$</span> rbox ensure box-a
+<span class="c">$</span> rbox list</pre>
+    </li>
+    <li>
+      <h3>Run work</h3>
+<pre><span class="d"># stream the log and exit with the job's code</span>
+<span class="c">$</span> rbox exec box-a . -- cargo test
+
+<span class="d"># or submit a durable task and collect it later</span>
+<span class="c">$</span> task=$(rbox submit box-a . -- cargo build --release)
+<span class="c">$</span> rbox resume "$task"
+<span class="c">$</span> rbox task "$task" --wait
+<span class="c">$</span> rbox task-log "$task"</pre>
+    </li>
+  </ol>
+</section>
+
+<section id="boxes">
+  <h2>Box types</h2>
+  <p class="note">Tailscale is the default transport, not a requirement. Each box picks its own.</p>
+  <div class="table">
+  <table>
+    <thead><tr><th>Transport</th><th>Trust</th><th>Use it for</th></tr></thead>
+    <tbody>
+      <tr><td><code>tailscale</code></td><td>full</td><td>Any Debian, Ubuntu or Arch host on your tailnet. The default.</td></tr>
+      <tr><td><code>tailscale</code> + <code>devin</code></td><td>full or low</td><td>A Devin session VM, kept awake through the Devin API.</td></tr>
+      <tr><td><code>instabox</code></td><td>low</td><td>Machines reached with a dedicated SSH identity, no tailnet.</td></tr>
+      <tr><td><code>simular</code></td><td>low</td><td>Machines reached through the vendor CLI with verified streams.</td></tr>
+      <tr><td><code>colab</code></td><td>full or low</td><td>Google Colab runtimes, CPU or a declared GPU.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="note">Low-trust boxes accept only allowlisted repositories and environment names and
+  receive scanned depth-1 snapshots.</p>
+</section>
+
+<section>
+  <h2>Documentation</h2>
+  <div class="grid three links">
+    <a href="https://github.com/sunoj/rbox/blob/main/docs/configuration.md"><b>Configuration reference</b><span>Every table and key in <code>boxes.toml</code>.</span></a>
+    <a href="https://github.com/sunoj/rbox/blob/main/docs/resolution.md"><b>Resolution and identity</b><span>Names, reset detection, stable DNS names.</span></a>
+    <a href="https://github.com/sunoj/rbox/blob/main/docs/ensure.md"><b>Environment restore</b><span>Declared packages, tools and bootstrap.</span></a>
+    <a href="https://github.com/sunoj/rbox/blob/main/RUNNING.md"><b>Running and cleanup</b><span>Jobs, build targets, disk reclamation.</span></a>
+    <a href="https://github.com/sunoj/rbox/blob/main/TASKS.md"><b>Durable tasks</b><span>Offline submission, queues, outputs.</span></a>
+    <a href="https://github.com/sunoj/rbox/blob/main/CHANGELOG.md"><b>Changelog</b><span>Releases and upgrade steps.</span></a>
+  </div>
+</section>
+</main>
+
+<footer>
+  <span>rbox is released under the MIT License.</span>
+  <a href="https://github.com/sunoj/rbox">github.com/sunoj/rbox</a>
+</footer>
+<script>
+document.getElementById("copy-agent").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  const text = document.getElementById("agent-prompt").textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
+  } catch {
+    window.getSelection().selectAllChildren(document.getElementById("agent-prompt"));
+    button.textContent = "Selected — press Copy";
+  }
+  setTimeout(() => { button.textContent = "Copy prompt"; }, 2000);
+});
+</script>
+</body>
+</html>

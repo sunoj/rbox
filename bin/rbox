@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+# Launch rbox directly from a checkout without installation.
+# Depends on Python 3.11+ and the sibling rbox package.
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rbox.cli import main
+
+raise SystemExit(main())

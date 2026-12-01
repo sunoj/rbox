@@ -1,0 +1,29 @@
+{
+  "revision": "2696dda",
+  "scripts": {
+    "admission": "8b47e651434405cc2645c2cbfeee1501eb15f65c730d8c3021b732e0168237e8",
+    "bootstrap": "762cc61475862b4d02e9a41bd0b8cc8f9b0e6d46308fd37c5a795cd706a52948",
+    "bootstrap-node": "0350a401ac4e38b003575f0cacf4be29f5c940a753482ea6cc45f17a223add16",
+    "capacity-file-writer": "bb301b8e4755e333344cd4beea656d00953e2b17845f984be4c6a0cfbede1077",
+    "clean": "db510de9b97c3aba83771192f03e03b558a4bb8938f09d8da3301962ce6a3d73",
+    "clean-expired": "a474758bcf97fd4a1245cbfd3654329416b1db067e80f448f805cb3b5f5d422b",
+    "clean-named": "be5a270cccbd1197ee2d291804c58b97aa06f16bb40eafa18fd5d0932e07ef39",
+    "durable-worker": "3e186dd5c459c6e2b47770a563c891511d311d8a4b59628ad4ad6a79b9fa9d23",
+    "ensure-probe": "22b4523847ca3d8051dcfe6264644a993874c39457e11ab7f1f0e0d2cc4cf6d9",
+    "ensure-script": "4c6db6af91c9a2bb493dd709573f1541edd48ff425e44f33c20853016793f80b",
+    "ensure-stamp": "401b9fc0e76c1ca6b75c00c5a348b8f3404b6978e83eb90da35fa12f5880889c",
+    "ensure-writer": "8fe9d23eebb9b73e87f6580c5ec69f17d6e2d4a5deae46e6d11eb114570e6ef9",
+    "exec-launch": "1d698fdc50ff31a320cb9a94b5388dc55975fdfb0423516c95b2939efb219d76",
+    "exec-sync": "8e76bd2e3c8aeeaf63a574f24488da02a8bbc2e6f5831ef351942e2137432720",
+    "job-launch": "5a3a81fe428f3a30690ded1acd7d97ee023eb35b28ba8354dafebfe6efa086a8",
+    "job-worker": "629eecde5902cb70bd5ced50307d6a8b056deb67084cb4e385d57a67f3ac1c48",
+    "maintenance": "c5d0771aa2c7d0ea9023df453bafe11a2a4bab145599dccb066f3af87f1e3132",
+    "reclamation": "57f6c9656e74951700afada1a204081aaf2207957d9c56b3a2e96f0ea47c8099",
+    "sync": "8e76bd2e3c8aeeaf63a574f24488da02a8bbc2e6f5831ef351942e2137432720",
+    "timer-install": "9bd217784f2fe733b8221b9facca962a11fb2cf00298c0de7804e3427b78d947",
+    "timer-lifecycle": "822f0841d3dceb288a1ea01d67abef3135eb6dcfa41100e4d44dae02881f8a04",
+    "timer-probe": "88108bd1dacc7aaa2e25fda8cdfc6c46ca677093d6262a889ed777c1fad68562",
+    "timer-stamp": "7ceb4048f83c6c6bed4671ca919082291c5cd7c46aa80d952733182384ac09d7",
+    "timer-worker": "9647bcffb098206bf28dc52d9d9f80ddefacb34a62d824e6c92ae21a1ec9c818"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "default": {"name": "box-a"},
+  "full": {
+    "name": "box-a",
+    "tools": {"rust": "stable", "foundry": "stable", "node": "22", "playwright": "latest"},
+    "packages": ["build-essential", "libssl-dev", "pkg-config", "lld", "cmake", "clang", "git", "curl", "unzip"],
+    "repos": ["demo", "service", "frontend", "contracts"],
+    "scheduling": {"target_caps": {"demo": 20, "service": 30, "frontend": 10, "contracts": 40}}
+  }
+}

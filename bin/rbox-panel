@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+# Launch the fleet panel publisher directly from this checkout.
+# Depends on Python 3.11+ and the sibling rbox.panel package.
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from rbox.panel import main
+
+raise SystemExit(main())
