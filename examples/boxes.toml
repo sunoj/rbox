@@ -29,6 +29,7 @@ priority = 0           # lower wins in `pick`
 packages = ["clang", "lld", "rsync", "git", "build-essential", "pkg-config", "libssl-dev"]
 tools = { rust = "stable", foundry = "stable", node = "22", playwright = "1.56.1" }
 # exclude_repos = ["demo"]                  # repository names this box refuses
+# host_key = "follow"                       # follow a provider that regenerates SSH host keys (default pinned)
 # after_ensure = ["echo", "ensured {node}"] # local command run after every successful ensure
 # Optional HTTPS wake; min_interval is seconds between requests, 0 sends on every eligible command.
 # wake = { url = "https://example.com/hooks/box-a", token_file = "~/.config/rbox/wake/box-a.token", min_interval = 600 }

@@ -50,6 +50,21 @@
   `StrictHostKeyChecking=accept-new`; that file is deleted whenever a reset is detected, which is
   what makes "accept the new signature automatically" safe — the acceptance is tied to a node key
   the control plane already authenticated, not to a blind prompt.
+- `host_key = "follow"` (per box, `via = "tailscale"` only; default `"pinned"`) is for a provider
+  that regenerates a box's SSH host keys on upgrade, which leaves the tailnet's advertised keys
+  stale and `tailscale ssh` refusing the box. Whenever rbox builds the box's transport (also on
+  first contact, and after a detected reset for quiet prepares and a heal's admin prepares), it
+  runs `ssh-keyscan` against the box's tailnet IP; a successful scan is reused for the rest of the
+  process, a failed one is retried at the next transport. If every live key is advertised,
+  the `tailscale ssh` transport is kept. Otherwise rbox prints one notice with both fingerprints
+  (`<box>: SSH host key changed (host_key = follow); tailnet advertises …; following the live key
+  …`, never quieted) and reaches the box with OpenSSH at its tailnet IP,
+  `StrictHostKeyChecking=yes` against exactly the scanned keys. An empty or failed scan, or an
+  address outside the tailnet ranges, keeps the strict `tailscale ssh` path; cached peers keep
+  their advertised keys. The anchor is the control plane's entry for the resolved node plus
+  Tailscale routing of its tailnet IP to that node. The advertised keys are reported by the node
+  itself, so they vouched for that path, not for the node. The followed OpenSSH runs with
+  `BatchMode=yes`, so an interactive `rbox ssh` cannot complete a Tailscale SSH check-mode login.
 
 ## Stable names
 

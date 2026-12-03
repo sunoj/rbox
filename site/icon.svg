@@ -1,0 +1,12 @@
+<!-- rbox mark: a box with an antenna, for a remote build box. No background. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <path d="M16 13l11 5.5-11 5.5-11-5.5z" fill="#1fb57c" fill-opacity=".45"/>
+  <path d="M5 18.5l11 5.5v7.5l-11-5.5z" fill="#1fb57c"/>
+  <path d="M27 18.5v7.5l-11 5.5v-7.5z" fill="#1fb57c" fill-opacity=".72"/>
+  <g fill="none" stroke="#1fb57c" stroke-width="1.8" stroke-linecap="round">
+    <path d="M16 18.5v-12"/>
+    <path d="M19.4 3.4a4.2 4.2 0 0 1 0 5.2M12.6 3.4a4.2 4.2 0 0 0 0 5.2"/>
+    <path d="M22.3 1.2a8 8 0 0 1 0 9.6M9.7 1.2a8 8 0 0 0 0 9.6"/>
+  </g>
+  <circle cx="16" cy="6" r="2" fill="#1fb57c"/>
+</svg>

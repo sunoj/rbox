@@ -37,6 +37,7 @@ At least one box is required, and names must be unique. Unknown box keys are ign
 | `machine` | string | `""` | Provider machine name or ID. Required for `instabox`, `simular` and `colab`. |
 | `trust` | string | `"full"` | `full` or `low`. `instabox` and `simular` require `low`. See [Low-trust boxes](low-trust-boxes.md). |
 | `distro` | string | `"debian"` | `debian` (Debian/Ubuntu) or `arch`. Selects the base bootstrap script. |
+| `host_key` | string | `"pinned"` | `pinned` or `follow` (Tailscale boxes only). `follow` reaches a box whose provider regenerates SSH host keys; see [Resolution](resolution.md). |
 | `admin` | string | `"root"` | Account used only by `ensure`. Must be root on the box. |
 | `user` | string | `"builder"` | Non-root build account for every other command. Created by `ensure` if missing. |
 | `jobs` | integer ≥ 1 | `4` | Parallelism passed to a job. |

@@ -3,6 +3,7 @@
 import shlex
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from rbox import reachability, runner, exec_result
@@ -75,6 +76,13 @@ class Remote:
         if peer.cache_age is not None:
             from rbox.tailscale.pinned import argv
             return argv(self.box.name, self.box.admin if admin else self.box.user, peer, connect_timeout)
+        if self.box.host_key == "follow" and peer.tailscale_ssh:
+            from rbox.tailscale.follow import live_keys
+            live = live_keys(self.box.name, peer, min(15.0, self.remaining(deadline)))
+            if live is not None:
+                from rbox.tailscale.pinned import argv
+                return argv(self.box.name, self.box.admin if admin else self.box.user,
+                            replace(peer, host_keys=live), connect_timeout)
         if self.fallback is None:
             probe = runner.run(["tailscale", "ssh", "--help"], timeout=min(30, self.remaining(deadline)))
             text = (probe.stdout + probe.stderr).decode(errors="replace").lower()

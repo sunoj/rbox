@@ -2,7 +2,13 @@
 <!-- Release source is the tagged Git checkout; runtime dependencies remain stdlib-only. -->
 # Changelog
 
-## Unreleased
+## 0.11.0 — 2026-12-03
+
+- Host keys: a Tailscale box may set `host_key = "follow"`. When its live SSH host keys include
+  one the tailnet does not advertise (a provider that regenerates keys on upgrade), rbox prints
+  both fingerprints once per process and reaches the box with OpenSSH at its tailnet IP, pinned to
+  the scanned keys (`StrictHostKeyChecking=yes`). Default `"pinned"` is unchanged; a failed scan
+  or a non-tailnet address keeps the strict `tailscale ssh` path; cached peers never follow.
 
 - Documentation is reorganised for the public release: the README is an overview with
   requirements, install and a quick start; reference material moved to `docs/configuration.md`

@@ -26,8 +26,8 @@ code { background: var(--code); border: 1px solid var(--line); border-radius: 5p
   background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--line);
 }
-.brand { font: 600 1.1rem var(--mono); color: var(--text); }
-.prompt { color: var(--accent); }
+.brand { display: flex; align-items: center; gap: 0.55rem; font: 600 1.1rem var(--mono); color: var(--text); }
+.brand:hover { text-decoration: none; }
 nav { display: flex; align-items: center; gap: 1.2rem; font-size: 0.93rem; }
 nav a { color: var(--dim); }
 nav a:hover { color: var(--text); text-decoration: none; }

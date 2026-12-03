@@ -43,6 +43,7 @@ class ExampleConfigTests(unittest.TestCase):
         text = uncommented(EXAMPLE.read_text())
         boxes = {box.name: box for box in self.load(text)}
         self.assertEqual(boxes["box-a"].exclude_repos, ("demo",))
+        self.assertEqual(boxes["box-a"].host_key, "follow")
         self.assertEqual(boxes["box-a"].after_ensure, ("echo", "ensured {node}"))
         self.assertEqual(boxes["box-a"].scheduling.preferred, {"demo": "box-a"})
         self.assertEqual(boxes["box-c"].repos, ("demo",))

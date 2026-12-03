@@ -95,6 +95,9 @@ class Box:
     repos: tuple[str, ...] = ()
     env_allow: tuple[str, ...] = ()
     distro: str = "debian"
+    # "follow" accepts a live SSH host key that differs from the tailnet's advertisement (a box
+    # whose provider regenerates host keys on upgrade); "pinned" refuses it.
+    host_key: str = "pinned"
     repo_slots: int = 1
     exclude_repos: tuple[str, ...] = ()
     gpu: str = ""
@@ -178,8 +181,17 @@ def parse_box(raw: object) -> Box:
         raise ValueError("box min_free_gib must be a nonnegative integer")
     return Box(name=BoxName(values["name"]), user=values["user"], jobs=jobs, repo_slots=repo_slots,
                tools=tools, packages=tuple(packages), distro=distro,
+               host_key=parse_host_key(raw.get("host_key", "pinned"), access["via"]),
                admin=values["admin"], priority=priority, after_ensure=hook, min_free_gib=disk, slots=slots,
                wake=parse_wake(raw["wake"]) if "wake" in raw else None, devin=devin, **access)
+
+
+def parse_host_key(value: object, via: str) -> str:
+    if not isinstance(value, str) or value not in ("pinned", "follow"):
+        raise ValueError("box host_key must be pinned or follow")
+    if value == "follow" and via != "tailscale":
+        raise ValueError("host_key = follow needs via = tailscale")
+    return value
 
 
 COLAB_GPUS = ("T4", "L4", "G4", "A100", "H100")
