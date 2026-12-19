@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import sys
 
+from rbox.colab.collect import collect
 from rbox.config import Box
 
 
@@ -19,11 +21,21 @@ def run(boxes: dict[str, Box], name: str) -> int:
         raise ValueError(f"Unknown box: {name}")
     if box.via != "colab":
         raise ValueError(f"{name} is not a Colab box; stop releases only Colab runtimes")
+    endpoint = session.peer(box).identity[0]
+    if endpoint:
+        # Outside the session lock: observation opens its own transport under that lock.
+        unfinished = collect(box, endpoint)
+        if unfinished:
+            print(f"rbox: {name}: stopping destroys unfinished tasks: {', '.join(unfinished)}",
+                  file=sys.stderr)
     with session.locked(box.name) as home:
         session.invoke(home, ["sessions"])
         if not session.endpoint(home, box.machine):
             print(f"{name}: no Colab runtime")
             return 0
+        if endpoint and session.endpoint(home, box.machine) != endpoint:
+            raise RuntimeError(f"{name}: the Colab runtime changed while its tasks were collected; "
+                               "nothing stopped, run rbox stop again")
         session.invoke(home, ["stop", "-s", box.machine])
         session.invoke(home, ["sessions"])
         if session.endpoint(home, box.machine):

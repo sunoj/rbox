@@ -48,7 +48,7 @@ class LocalRetentionTests(unittest.TestCase):
         recent = self.task(7, age=60, compressed=True)
         discarded = self.task(8, 'DISCARDED', age=0)
         nonterminal = [self.task(20 + index, state, repo='active') for index, state in enumerate(
-            ('LOCAL_PENDING', 'NOT_STARTED', 'QUEUED', 'UNKNOWN', 'PREPARING', 'STARTING', 'RUNNING'))]
+            ('LOCAL_PENDING', 'QUEUED', 'UNKNOWN', 'PREPARING', 'STARTING', 'RUNNING'))]
         outside = snapshot.journal().path.parent / 'delta-outside'
         outside.write_bytes(b'keep')
         self.freeze()
@@ -83,6 +83,22 @@ class LocalRetentionTests(unittest.TestCase):
         self.assertTrue(corrupt.exists())  # Retention does no hashing; selection rejects corruption.
         self.assertTrue(all(path.exists() for path in groups))
 
+    def test_a_group_idle_for_seven_days_keeps_no_delta_bases(self) -> None:
+        from rbox.local_task_retention import BASE_IDLE, prune
+        idle = [self.task(number, repo='idle') for number in range(1, 3)]
+        recent = [self.task(number, repo='recent') for number in range(3, 5)]
+        now = time.time()
+        with snapshot.journal().transaction() as connection:
+            for paths, seen in ((idle, now - BASE_IDLE - 60), (recent, now - BASE_IDLE + 3600)):
+                for path in paths:
+                    connection.execute('UPDATE tasks SET submitted_at=?, observed_at=NULL, finished_at=? '
+                                       'WHERE id=?', (seen, seen, path.parent.name))
+        prune()
+        self.assertEqual([path.exists() for path in idle], [False, False])
+        self.assertEqual([path.exists() for path in recent], [True, True])
+        for path in [*idle, *recent]:
+            self.assertEqual((path.parent / 'collected.log').read_bytes(), b'evidence')
+
     def test_busy_delivery_and_base_reader_are_skipped_without_waiting(self) -> None:
         from rbox.local_task_retention import prune
         busy = self.task(1, 'DISCARDED')
@@ -116,6 +132,14 @@ class LocalRetentionTests(unittest.TestCase):
         self.assertTrue((outside / package.name).exists())
         self.assertTrue((outside / 'delta-fixture').exists())
 
+    def test_not_started_payload_expires_like_other_completed_tasks(self) -> None:
+        packages = [self.task(number, 'NOT_STARTED') for number in range(1, 7)]
+        recent = self.task(7, 'NOT_STARTED', age=60)
+        self.freeze()
+        # The four newest stay as delta bases, the recent one among them; older ones expire.
+        self.assertEqual([path.exists() for path in packages], [False, False, False, True, True, True])
+        self.assertTrue(recent.exists())
+
     def test_compressed_payload_expires_strictly_after_24_hours(self) -> None:
         from rbox.local_task_retention import prune
         package = self.task(1, compressed=True)
@@ -137,7 +161,7 @@ class LocalRetentionTests(unittest.TestCase):
         self.assertTrue((package.parent / 'delta-fixture').exists())
 
     def test_terminal_commands_use_receipts_and_logs_after_payload_removal(self) -> None:
-        for number, state in enumerate(('SUCCEEDED', 'FAILED'), 1):
+        for number, state in enumerate(('SUCCEEDED', 'FAILED', 'NOT_STARTED'), 1):
             package = self.task(number, state)
             package.unlink()
             key = package.parent.name

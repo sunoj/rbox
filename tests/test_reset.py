@@ -3,11 +3,12 @@
 import contextlib
 import io
 import json
+import threading
 import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-from rbox import cli, ensure, fleet, jobs, pick, runner
+from rbox import cli, config, ensure, fleet, jobs, pick, runner
 from rbox.remote import Remote
 from rbox.state import State
 from rbox.resolver import Peer
@@ -26,18 +27,61 @@ class ResetTests(unittest.TestCase):
     def reset_read(self, command: str, **kwargs: object) -> runner.Result:
         return runner.Result(3) if "stamp-writer.json" in command else runner.Result(0)
 
+    def activity_read(self, command: str, **kwargs: object) -> runner.Result:
+        if "/proc/loadavg" in command:
+            queue = json.dumps({"holder": "-", "waiting": 0, "warm_repos": ["demo"], "jobs_running": 0})
+            return runner.Result(0, f"2097152\n0\n0.5\n4\n{ensure.stamp(self.box)}\n{queue}\n{{}}\n0\n".encode())
+        return self.reset_read(command)
+
     def test_offline_plain_online_suffix_is_reset_without_saved_identity(self) -> None:
         peers = self.reset_peers()
-        with patch.object(cli, "status", return_value=peers), patch.object(fleet, "probe") as probe, \
-                patch.object(Remote, "execute", side_effect=self.reset_read):
+        with patch.object(cli, "status", return_value=peers), \
+                patch.object(Remote, "execute", side_effect=self.activity_read) as execute:
             with contextlib.redirect_stdout(io.StringIO()) as output:
                 self.assertEqual(cli.main(["status", "--json"]), 0)
-        sample = json.loads(output.getvalue())["boxes"][0]
-        self.assertEqual(sample["probe"], "RESET: auto-ensure on next use")
-        self.assertTrue(sample["online"])
-        self.assertFalse(sample["ensured"])
-        probe.assert_not_called()
+        sample = fleet.decode(json.loads(output.getvalue())["boxes"][0])
+        self.assertEqual((sample.probe, sample.probe_step), ("RESET: auto-ensure on next use", "ok"))
+        self.assertTrue(sample.online)
+        self.assertFalse(sample.ensured)
+        self.assertEqual((sample.free_gib, sample.load, sample.warm_repos), (2.0, 0.5, ("demo",)))
+        self.assertTrue(any("/proc/loadavg" in call.args[0] for call in execute.call_args_list))
         self.assertFalse(State(self.box.name).path.exists())
+
+    def test_reset_activity_probe_never_records_identity_or_clears_the_reset(self) -> None:
+        peer = self.reset_peers()[1]
+        state = State(self.box.name)
+        state.data["reset_pending"] = True
+        state.save()
+        def run(argv: list[str], **kwargs: object) -> runner.Result:
+            if argv[:3] == ["tailscale", "ssh", "--help"]:
+                return runner.Result(0)
+            return self.activity_read(argv[-1])
+        with patch("rbox.remote.status", return_value=[peer]), patch.object(runner, "run", side_effect=run):
+            sample = fleet.collect([self.box], [peer])[0]
+        self.assertEqual((sample.probe_step, sample.free_gib), ("ok", 2.0))
+        self.assertTrue(sample.probe.startswith("RESET"))
+        disk = json.loads(State(self.box.name).path.read_text())
+        self.assertEqual(disk, {"reset_pending": True})
+
+    def test_reset_box_keeps_its_label_after_activity_timeouts_and_reads_stamps_in_parallel(self) -> None:
+        peer = self.reset_peers()[1]
+        boxes = [replace(self.box, name=name) for name in ("box-a", "box-b", "box-c")]
+        peers = [replace(peer, hostname=box.name, dns=f"{box.name}.example.ts.net",
+                         identity=(box.name, f"nodekey:{box.name}")) for box in boxes]
+        for box in boxes:
+            state = State(box.name)
+            state.data["reset_pending"] = True
+            state.save()
+        barrier = threading.Barrier(len(boxes), timeout=5)
+        def stamp_read(box: config.Box, peer: Peer) -> str:
+            barrier.wait()  # every box's fallback runs at once, not one after another
+            return "RESET: auto-ensure on next use"
+        timeout = runner.CommandTimeout("ssh", 10.0, runner.Result(124))
+        with patch.object(fleet, "probe", side_effect=timeout), patch.object(
+                fleet, "reset_readiness", side_effect=stamp_read):
+            samples = fleet.collect(boxes, peers)
+        self.assertEqual({(s.probe, s.probe_step) for s in samples},
+                         {("RESET: auto-ensure on next use", "timeout")})
 
     def test_policy_denied_suffix_is_reset_in_status_and_pick(self) -> None:
         peer = self.reset_peers()[1]
@@ -152,9 +196,11 @@ class ResetTests(unittest.TestCase):
         from rbox.config import parse_box
         box_b = parse_box({"name": "box-b"})
         with patch.object(pick, "probe", return_value=pick.Sample(True, True, 1, 10 * 1024 ** 2)), \
-                patch.object(Remote, "execute", side_effect=self.reset_read):
+                patch.object(Remote, "execute", side_effect=self.reset_read), \
+                patch.object(pick.heal, "start") as start:
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(pick.rank([self.box, box_b], peers), [box_b, self.box])
+        start.assert_called_once_with([self.box.name])
 
     def test_doctor_names_policy_denied_replacement_as_reset(self) -> None:
         peer = self.reset_peers()[1]

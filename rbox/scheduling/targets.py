@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from rbox.scheduling.deletion import remove_confined
+from rbox.scheduling.space import capped
 from rbox.scheduling.target_walk import SkippedTarget, entries
 
 REPORT_BUDGET_SECONDS = 2.0
@@ -51,7 +52,7 @@ def disk_free_kib(home: Path) -> int:
     fields = lines[1].split() if len(lines) > 1 else []
     if len(fields) < 4 or not fields[3].isdigit():
         raise ValueError("invalid disk probe")
-    return int(fields[3])
+    return capped(int(fields[3]) * 1024, home) // 1024
 
 
 def largest_reclaimable(root: Path, target: Path, size: int) -> bool:

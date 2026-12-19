@@ -57,7 +57,7 @@ class FleetTests(unittest.TestCase):
         barrier = threading.Barrier(2, timeout=2)
         boxes = [self.box, config.parse_box({"name": "box-b"}), config.parse_box({"name": "box-c"})]
 
-        def probe(box: config.Box, peer: object, timeout: float) -> fleet.BoxStatus:
+        def probe(box: config.Box, peer: object, timeout: float, reset: bool) -> fleet.BoxStatus:
             barrier.wait()
             if box.name == "box-a":
                 raise RuntimeError("unreachable")
@@ -69,7 +69,7 @@ class FleetTests(unittest.TestCase):
         self.assertEqual([box.online for box in samples], [True, True, False])
         self.assertEqual([box.probe for box in samples], ["tcp: unreachable", "ok", "dns"])
         self.assertIsNone(samples[0].free_gib)
-        with patch.object(fleet, "probe", side_effect=lambda box, peer, timeout:
+        with patch.object(fleet, "probe", side_effect=lambda box, peer, timeout, reset:
                           fleet.BoxStatus(box.name, online=peer.online, probe="ok")) as calls:
             samples = fleet.collect(boxes, [replace(self.peers[0], online=False)])
         self.assertEqual(calls.call_count, 1)
@@ -150,6 +150,17 @@ class FleetTests(unittest.TestCase):
         value = json.loads(output.getvalue())["boxes"][0]
         self.assertEqual((value["online"], value["probe"]), (True, "timeout"))
         self.assertEqual(fleet.decode(value).probe, "timeout")
+
+    def test_exhausted_inodes_make_the_box_low_and_are_named(self) -> None:
+        from rbox.fleet_columns import free_column
+        response = self.response().replace(b"36700160\n", b"0 0\n", 1)
+        with patch.object(fleet.Remote, "execute", return_value=runner.Result(0, response)):
+            sample = fleet.probe(self.box, self.peers[0])
+        self.assertEqual((sample.free_gib, sample.free_inodes), (0.0, 0))
+        self.assertTrue(fleet.low(self.box, sample))
+        self.assertTrue(free_column(sample).startswith("0.0GiB(inodes:0) "))
+        self.assertEqual(fleet.decode(json.loads(json.dumps(fleet.encode(sample)))).free_inodes, 0)
+        self.assertNotIn("free_inodes", fleet.encode(replace(sample, free_inodes=None)))
 
     def test_free_holder_stamp_mismatch_and_invalid_measurements(self) -> None:
         with patch.object(fleet.Remote, "execute", return_value=runner.Result(0, self.response(False))):

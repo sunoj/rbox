@@ -9,7 +9,10 @@ import time
 import unittest
 from pathlib import Path
 
-from rbox import clean
+from rbox import clean, config
+
+# Free KiB that stubs report for "enough space": twice the default floor, above pressure's 1.5x.
+ABOVE_FLOOR_KIB = 2 * config.Scheduling().min_free_gib * 1024 ** 2
 
 
 class CleanFixture(unittest.TestCase):

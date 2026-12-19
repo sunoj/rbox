@@ -39,7 +39,7 @@ class HttpsTests(unittest.TestCase):
     def test_userspace_transport_uses_nc_and_reaps_on_close(self) -> None:
         context = Mock()
         context.wrap_socket.side_effect = lambda sock, **kwargs: sock
-        connection = https.Connection(HOST, 9443, timeout=0.2, context=context)
+        connection = https.Connection(HOST, 9443, timeout=5.0, context=context)
         start = runner.stream
         children = []
 
@@ -57,7 +57,7 @@ class HttpsTests(unittest.TestCase):
                 connection.connect()
                 connection.sock.sendall(b"ping")
                 self.assertEqual(connection.sock.recv(4), b"ping")
-                self.assertEqual(connection.sock.gettimeout(), 0.2)
+                self.assertEqual(connection.sock.gettimeout(), 5.0)
                 context.wrap_socket.assert_called_once_with(connection.sock, server_hostname=HOST)
             finally:
                 connection.close()

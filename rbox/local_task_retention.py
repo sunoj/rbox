@@ -1,5 +1,6 @@
-# Bound local frozen archives while preserving active tasks and usable delta bases.
-# Exports prune and artifact_lock; uses journal metadata and nonblocking per-task locks.
+# Bound local frozen archives while preserving active tasks and usable delta bases; a group idle
+# for BASE_IDLE keeps no bases. Exports prune and artifact_lock; uses journal metadata and
+# nonblocking per-task locks.
 import fcntl
 import sys
 import time
@@ -8,11 +9,12 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from rbox.journal_rows import scan
-from rbox.tasks.model import Record
+from rbox.tasks.model import COMPLETED, Record
 from rbox.tasks.store import Store
 
-PRUNABLE = ('SUCCEEDED', 'FAILED', 'DISCARDED', 'CANCELLED')
+PRUNABLE = COMPLETED  # never redelivered: resume answers these from their receipt
 PAYLOAD_AGE = 24 * 60 * 60
+BASE_IDLE = 7 * 24 * 60 * 60
 
 
 @contextmanager
@@ -33,7 +35,19 @@ def artifact_lock(directory: Path, name: str = 'artifacts.lock') -> Iterator[boo
         yield True
 
 
-def protected(records: list[Record], objects: Path) -> set[str]:
+def active_groups(records: list[Record], now: float) -> set[tuple[str, str, str]]:
+    """Groups with a task submitted, observed or finished within BASE_IDLE; only they keep bases."""
+    active: set[tuple[str, str, str]] = set()
+    for record in records:
+        times = (record.submitted_at, record.observed_at, record.finished_at)
+        seen = max((at for at in times if at), default=0.0)
+        if now - seen <= BASE_IDLE:
+            active.add((record.spec.repo, record.spec.box, record.spec.user))
+    return active
+
+
+def protected(records: list[Record], objects: Path, now: float) -> set[str]:
+    active = active_groups(records, now)
     bindings: dict[tuple[str, str, str], str] = {}
     hashes: dict[tuple[str, str, str], set[str]] = {}
     keep: set[str] = set()
@@ -41,7 +55,7 @@ def protected(records: list[Record], objects: Path) -> set[str]:
         group = (record.spec.repo, record.spec.box, record.spec.user)
         if record.binding:
             bindings.setdefault(group, record.binding)
-        if not record.receipt_received or record.state == 'DISCARDED':
+        if group not in active or not record.receipt_received or record.state == 'DISCARDED':
             continue
         if record.binding != bindings.get(group, ''):
             continue
@@ -98,12 +112,12 @@ def prune() -> None:
         return
     with database.transaction() as connection:
         rows = connection.execute('SELECT * FROM tasks ORDER BY seq DESC').fetchall()
+    now = time.time()
     try:
         records = list(scan(rows, database.decode))
-        keep = protected(records, objects)
+        keep = protected(records, objects, now)
     except (OSError, ValueError):
         return
-    now = time.time()
     for record in records:
         if record.state in PRUNABLE:
             try:

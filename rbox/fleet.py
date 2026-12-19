@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import TypedDict
 
 from rbox import discovery, reachability, runner, scheduling
-from rbox.config import Box, BoxName
+from rbox.scheduling import space
+from rbox.config import Box
 from rbox.ensure import stamp
 from rbox.stamps.policy import readiness, reset_readiness
 from rbox.remote import Remote, COLAB_ABSENT
@@ -20,9 +21,7 @@ from rbox.state import State
 PROBE_TIMEOUT = 10.0
 # A relayed (DERP) first connection can miss PROBE_TIMEOUT; one longer retry bounds list at 30 s.
 RETRY_TIMEOUT = 20.0
-PROBE_SCRIPT = '''set -eu
-disk=$(LC_ALL=C df -Pk "$HOME")
-printf '%s\\n' "$disk" | awk 'NR == 2 {print $4}'
+PROBE_SCRIPT = 'set -eu\n' + space.SHELL + '''rbox_disk "$HOME"
 busy=0
 if [ -f "$HOME/.rbox/lock" ]; then flock -n "$HOME/.rbox/lock" true || busy=$?; fi
 case "$busy" in 0|1) ;; *) exit "$busy" ;; esac
@@ -75,11 +74,13 @@ class BoxStatus:
     path: str = ""
     delivery_rate_bytes_s: float | None = None
     peer_cache_age_s: float | None = None
+    free_inodes: int | None = field(default=None, kw_only=True)  # set when inodes cap free_gib
 
 
 def encode(sample: BoxStatus) -> dict[str, object]:
     return {key: value for key, value in asdict(sample).items()
-            if key not in ("holders", "slots", "free_slots", "peer_cache_age_s") or value is not None}
+            if key not in ("holders", "slots", "free_slots", "peer_cache_age_s", "free_inodes")
+            or value is not None}
 
 
 def number(value: object) -> float:
@@ -135,7 +136,8 @@ def decode(value: object) -> BoxStatus:
                      None if value.get("free_slots") is None else count(value["free_slots"]),
                      value.get("rollback_prone", False), str(value.get("path", "")),
                      optional_number(value.get("delivery_rate_bytes_s")),
-                     optional_number(value.get("peer_cache_age_s")))
+                     optional_number(value.get("peer_cache_age_s")),
+                     free_inodes=None if value.get("free_inodes") is None else count(value["free_inodes"]))
 
 
 def decode_holders(value: object) -> tuple[SlotHolder, ...] | None:
@@ -180,11 +182,15 @@ def low(box: Box, sample: BoxStatus) -> bool:
     return sample.free_gib is not None and sample.free_gib < box.free_floor_gib
 
 
-def probe(box: Box, peer: Peer, timeout: float = PROBE_TIMEOUT) -> BoxStatus:
+def probe(box: Box, peer: Peer, timeout: float = PROBE_TIMEOUT, reset: bool = False) -> BoxStatus:
+    """The activity probe; on a reset box it reads only, so the reset stays recorded for ensure."""
     if box.via == "colab" and peer.path == "absent":
         return BoxStatus(box.name, online=False, probe=COLAB_ABSENT)
     remote = Remote(box, quiet=True, observation=box.via == "colab")
     remote.peer = peer
+    if reset:
+        remote.state.persist = False
+        remote.state.data["reset_pending"] = True
     command = PROBE_SCRIPT + scheduling.record_tool()
     overlay = Path(__file__).with_name("sync_progress.py").read_text()
     overlay += '\nimport sys; print(json.dumps(overlay(Path.home()/".rbox", json.load(sys.stdin))))'
@@ -197,7 +203,8 @@ def probe(box: Box, peer: Peer, timeout: float = PROBE_TIMEOUT) -> BoxStatus:
     fields = result.stdout.decode().splitlines()
     if len(fields) != 8 or fields[1] not in ("0", "1") or fields[7] not in ("0", "1"):
         raise ValueError("invalid fleet probe")
-    free, busy, load, cpus, actual, metadata, targets, rollback = fields
+    disk, busy, load, cpus, actual, metadata, targets, rollback = fields
+    free, *inodes = disk.split()
     queue = json.loads(metadata)
     if not isinstance(queue, dict):
         raise ValueError("invalid queue probe")
@@ -212,15 +219,16 @@ def probe(box: Box, peer: Peer, timeout: float = PROBE_TIMEOUT) -> BoxStatus:
                    "warm_repos": queue.get("warm_repos"), "jobs_running": queue.get("jobs_running"),
                    "target_gib": json.loads(targets), "holders": queue.get("holders"),
                    "slots": queue.get("slots"), "free_slots": queue.get("free_slots"),
-                   "rollback_prone": rollback == "1"})
+                   "rollback_prone": rollback == "1",
+                   "free_inodes": int(inodes[0]) if inodes else None})
     return replace(decoded, probe_step="ok", probe_at=sample.checked_at, probe_age_s=sample.age_s)
 
 
-def attempt(box: Box, peer: Peer) -> BoxStatus:
+def attempt(box: Box, peer: Peer, reset: bool = False) -> BoxStatus:
     """Retry a timeout once; lack of stdout is not evidence that the peer is offline."""
     for timeout in (PROBE_TIMEOUT, RETRY_TIMEOUT):
         try:
-            return probe(box, peer, timeout)
+            return probe(box, peer, timeout, reset)
         except (reachability.ProbeError, runner.CommandTimeout) as error:
             step = error.step if isinstance(error, reachability.ProbeError) else "timeout"
             if step != "timeout":
@@ -241,8 +249,24 @@ def reason(error: BaseException) -> str:
     return text if len(text) <= limit else text[:limit - 3] + "..."
 
 
-def reset_probe(box: Box, peer: Peer) -> BoxStatus:
-    return BoxStatus(box.name, online=peer.online, probe=reset_readiness(box, peer))
+def observe(box: Box, peer: Peer, stale: list[Peer], reset: bool) -> BoxStatus:
+    """One box's worker: the activity probe, then, on a reset box it could not finish, the stamp read."""
+    try:
+        sample = attempt(box, peer, reset)
+    except (OSError, ValueError, RuntimeError) as error:
+        return failed(box, peer, stale, error)
+    if reset and sample.probe_step == "timeout":
+        return replace(sample, probe=reset_readiness(box, peer))
+    return sample
+
+
+def failed(box: Box, peer: Peer, stale: list[Peer], error: BaseException) -> BoxStatus:
+    reset = State(box.name).is_reset(peer, stale, policy_denied=policy_denied(error))
+    step = error.step if isinstance(error, reachability.ProbeError) else reachability.failing_step(error)
+    label = reason(error) if step in reachability.PROVIDER_STEPS else f"{step}: {reason(error)}"
+    checked_at = error.checked_at if isinstance(error, reachability.ProbeError) else time.time()
+    return BoxStatus(box.name, online=peer.online, probe=reset_readiness(box, peer) if reset else label,
+                     probe_step=step, probe_at=checked_at, probe_age_s=reachability.age(checked_at))
 
 
 def collect(boxes: list[Box], peers: list[Peer],
@@ -262,25 +286,13 @@ def collect(boxes: list[Box], peers: list[Peer],
                 values[box.name] = replace(values[box.name], probe=label, probe_step=step,
                                            probe_at=checked_at, probe_age_s=reachability.age(checked_at))
                 continue
-            values[box.name] = BoxStatus(box.name, online=peer.online)
-            if not (box.via == "colab" and peer.path == "absent") and State(box.name).is_reset(peer, stale):
-                pending.append((box.name, peer, stale, pool.submit(reset_probe, box, peer)))
-                continue
-            pending.append((box.name, peer, stale, pool.submit(attempt, box, peer)))
-        for name, peer, stale, future in pending:
-            try:
-                values[name] = future.result()
-            except (OSError, ValueError, RuntimeError) as error:
-                reset = State(BoxName(name)).is_reset(peer, stale, policy_denied=policy_denied(error))
-                step = (error.step if isinstance(error, reachability.ProbeError)
-                        else reachability.failing_step(error))
-                label = reason(error) if step in reachability.PROVIDER_STEPS else f"{step}: {reason(error)}"
-                outcome = reset_readiness(next(b for b in boxes if b.name == name), peer) if reset else label
-                checked_at = error.checked_at if isinstance(error, reachability.ProbeError) else time.time()
-                values[name] = replace(values[name], probe=outcome, probe_step=step,
-                                       probe_at=checked_at, probe_age_s=reachability.age(checked_at))
+            # A reset box gets the same activity probe, read-only; its stamp read names it if that fails.
+            reset = not (box.via == "colab" and peer.path == "absent") and State(box.name).is_reset(peer, stale)
+            pending.append((box.name, peer, pool.submit(observe, box, peer, stale, reset)))
+        for name, _, future in pending:
+            values[name] = future.result()
     from rbox.delivery.rates import rate
-    found = {name: peer for name, peer, _, _ in pending}
+    found = {name: peer for name, peer, _ in pending}
     for name, peer in ((name, found.get(name)) for name in values):
         values[name] = replace(values[name], path=peer.path if peer else "", delivery_rate_bytes_s=rate(name),
                                peer_cache_age_s=peer.cache_age if peer else None)

@@ -15,9 +15,14 @@
 ## Tests
 
 ```sh
-python3 -m unittest discover -s tests
+python3 tests/parallel.py            # every module in parallel, slowest first: about 1.5 min
+python3 tests/parallel.py test_pick  # only the modules a change can break
 python3 tests/check-task-layout.py
 ```
+
+The serial `python3 -m unittest discover -s tests` runs the same tests in 10 minutes or more,
+because many of them wait on real processes. A module that fails only under parallel load has a
+timing assumption to fix: wait on a condition with a generous ceiling, never a tight fixed window.
 
 The suite needs no box and no network: the resolver and reset detector run against
 `tests/fixtures/tailscale-status.json`, and remote scripts run against local fixtures. Scripts

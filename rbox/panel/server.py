@@ -54,7 +54,7 @@ def recover(panel: dict[str, object], fingerprint: object) -> dict[str, object] 
     prior.update({"protocolVersion": definition.get("protocolVersion", 2),
                   "title": panel.get("title"), "taskKey": panel.get("taskKey"),
                   "lifecycle": {key: lifecycle[key] for key in
-                                ("mode", "expectedUpdateIntervalSeconds", "ttlSeconds") if key in lifecycle}})
+                                ("mode", "expectedUpdateIntervalSeconds", "initialVisibilitySeconds") if key in lifecycle}})
     for explicit_session in (False, True):
         if explicit_session:
             prior["sessionId"] = panel.get("sessionId")

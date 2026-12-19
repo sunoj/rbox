@@ -41,7 +41,7 @@ class TailscaleTests(unittest.TestCase):
         transport = patch.object(api, "transport", side_effect=self.transport)
         transport.start()
         self.addCleanup(transport.stop)
-        probe = patch("rbox.fleet.probe", side_effect=lambda box, peer, timeout: fleet.BoxStatus(box.name, online=True, probe="ok"))
+        probe = patch("rbox.fleet.probe", side_effect=lambda box, peer, timeout, reset: fleet.BoxStatus(box.name, online=True, probe="ok"))
         probe.start()
         self.addCleanup(probe.stop)
 

@@ -5,7 +5,7 @@ import fcntl
 import os
 from dataclasses import replace
 
-from clean_support import CleanFixture
+from clean_support import ABOVE_FLOOR_KIB, CleanFixture
 from rbox import clean, config, jobs, runner, scheduling
 
 
@@ -51,7 +51,7 @@ class DiskAdmissionTests(CleanFixture):
         self.age(checkout)
         other = self.directory("work/demo/old", checkout=True)
         target = self.directory("target/demo")
-        self.tool("df", 'free=20971520\n[[ ! -d "$HOME/.rbox/work/old" ]] || free=1024\n'
+        self.tool("df", f'free={ABOVE_FLOOR_KIB}\n[[ ! -d "$HOME/.rbox/work/old" ]] || free=1024\n'
                   'printf "Filesystem 1024-blocks Used Available Capacity Mounted on\\n'
                   'fixture 99999999 1 %s 1%% /\\n" "$free"')
         result = self.admission()

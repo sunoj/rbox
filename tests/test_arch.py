@@ -12,7 +12,7 @@ from rbox.runner import Result
 
 FIXTURE = {"name": "box-a", "packages": ["build-essential", "libssl-dev", "pkg-config", "lld"],
            "tools": {"rust": "stable", "node": "22"}}
-DEBIAN_STAMP = "75b05985424c3ab2c2f7f2d3408eb8bd16f8cdbe612f0629a9df5ca822390474"
+DEBIAN_STAMP = "080f05115ea86c3880a3395d499bb3acafb783ef5d1d5cbf00d5bf00fe8ef480"
 DEBIAN_CONFIG = "f8bb776e45bebaeced1cf56680a57d6648d9a0541ec75fa9d5d6d5d6ff1cbb6f"
 
 

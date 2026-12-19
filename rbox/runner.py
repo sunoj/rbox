@@ -101,13 +101,28 @@ def error_output(stream: BinaryIO | None, data: bytes | None) -> bytes:
     return buffered(stream.read())
 
 
+# Seconds a group that refused a signal gets to finish exiting.
+EXIT_GRACE = 1.0
+
+
+def signal_group(process: subprocess.Popen[bytes], number: signal.Signals) -> None:
+    try:
+        os.killpg(process.pid, number)
+    except ProcessLookupError:
+        pass
+    except PermissionError as error:
+        # macOS answers EPERM, not ESRCH, while the group's members are exiting or exited but
+        # unreaped; only a member still alive after a short grace is a real refusal.
+        try:
+            process.wait(timeout=EXIT_GRACE)
+        except subprocess.TimeoutExpired:
+            raise error from None
+
+
 def stop(processes: list[subprocess.Popen[bytes]]) -> None:
     deadline = time.monotonic() + 1
     for process in processes:
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+        signal_group(process, signal.SIGTERM)
     for process in processes:
         try:
             process.wait(timeout=max(0, deadline - time.monotonic()))
@@ -116,10 +131,7 @@ def stop(processes: list[subprocess.Popen[bytes]]) -> None:
     # A leader may exit while descendants still hold pipes. Kill any surviving
     # group, even when its direct child has already been reaped.
     for process in processes:
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        signal_group(process, signal.SIGKILL)
     for process in processes:
         process.wait()
 

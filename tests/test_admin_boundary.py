@@ -18,21 +18,21 @@ class AdminBoundaryTests(unittest.TestCase):
             identifier.return_value.hex = "a" * 32
             os.environ.pop(admin.OVERRIDE, None)
             scripts = (
-                (ensure.script(box), "a26926c5f1ebd37463cc075144ef356cd4470693dfa2d2e19612bb373adba7a2"),
+                (ensure.script(box), "91cc49060d3a5041295d7ef567a39872d887e91a871075aaa7f6aac51eaba4da"),
                 (ensure.bootstrap(box, "a" * 64, False),
-                 "df23c56653bfa5d6fda8ea208e771b5e828d9e16656313cd51d76e650f536149"),
+                 "dcfb8acec90e5e488fbe14e7cc3a67305efae41229ffcd690f8dd2f467f0657a"),
                 (ensure.bootstrap(box, "a" * 64, True, node=True),
-                 "6be1fbf15646746dbffa414096519ab8870641044a8f11d49459f56799d4abcf"),
+                 "41308bd0af08d9fb626423234699ff32af470279081c576891ec80678aea268e"),
                 (timer.probe(box).encode(),
-                 "88108bd1dacc7aaa2e25fda8cdfc6c46ca677093d6262a889ed777c1fad68562"),
+                 "72713c8486047057eadd4dfe75e9f649390e343986448bf988198430b6443136"),
                 (timer.worker(box).encode(),
-                 "9647bcffb098206bf28dc52d9d9f80ddefacb34a62d824e6c92ae21a1ec9c818"),
+                 "25ea263dd4f4385bcdd1bbcb9184d34fcf3bcc1e64f30c4d985d9d075d6f5049"),
             )
             for content, expected in scripts:
                 with self.subTest(digest=expected):
                     self.assertEqual(hashlib.sha256(content).hexdigest(), expected)
             self.assertEqual(ensure.stamp(box),
-                             "0fa12843b6b4cfa9394a5992c1dbb5d8371c8eb265d677105b6c496fa6ef7557")
+                             "1fb62265ae96f941634a905e3a142f7795745c09c9a0a887a9bd36bb6232f56e")
 
     def test_override_quotes_paths_and_is_reversible(self) -> None:
         box = config.Box(config.BoxName("box-a"))

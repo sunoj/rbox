@@ -13,6 +13,7 @@ from unittest.mock import patch
 from rbox import runner, submodules, transfer
 from rbox.config import Box, BoxName
 from rbox.remote import Remote
+from clean_support import ABOVE_FLOOR_KIB
 from shell_support import install_timeout, run_script
 
 
@@ -179,7 +180,7 @@ class SubmoduleTests(unittest.TestCase):
                             'counter="${0%/*}/df-count"\n'
                             'n=$(cat "$counter" 2>/dev/null || echo 0)\n'
                             'n=$((n + 1)); echo "$n" > "$counter"\n'
-                            'free=20971520; (( n >= 3 )) || free=1024\n'
+                            f'free={ABOVE_FLOOR_KIB}; (( n >= 3 )) || free=1024\n'
                             'printf "Filesystem Blocks Used Available Capacity Mounted\\n'
                             'fixture 99999999 1 %s 1%% /\\n" "$free"\n')
             disk.chmod(0o755)

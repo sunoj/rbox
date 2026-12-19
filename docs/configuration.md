@@ -120,7 +120,7 @@ Fleet-wide; every key is optional.
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `wait_budget` | integer ≥ 0 | `1200` | A busy box keeps its repository affinity in `pick` only while its expected wait is within this many seconds. |
-| `min_free_gib` | integer ≥ 0 | `10` | Free-disk floor for admission and reclamation. |
+| `min_free_gib` | integer ≥ 0 | `10` | Free-disk floor for admission and reclamation; free inodes cap free blocks at the filesystem's average file size. |
 | `cache_ttl` | string | `"1d"` | Build target lifetime after completion: `<N>d` or `<N>h`, zero allowed. |
 | `target_cap_gib` | integer > 0 | `60` | Size cap applied to each repository's shared target on every box. |
 | `[scheduling.target_caps]` | table | `{}` | Repository name → cap in GiB, overriding `target_cap_gib`. |

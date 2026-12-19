@@ -65,10 +65,13 @@ class ReceiveCapacityTests(CleanFixture):
             with self.assertRaisesRegex(ValueError, '0 bytes free; requires 100 bytes'):
                 result_capacity(inbox, 100, self.source(inbox))
             stderr.seek(0)
-            self.assertNotIn('Traceback', stderr.read())
+            output = stderr.read()
+            self.assertNotIn('Traceback', output)
+            self.assertIn('rbox: capacity cleanup skipped: no task journal yet', output)
         self.assertFalse((inbox / 'tasks.sqlite').exists())
 
     def test_timeout_rechecks_space_and_preserves_refusal_signal(self) -> None:
+        (self.root / 'inbox').mkdir()
         with patch('shutil.disk_usage', return_value=SimpleNamespace(free=0)), \
                 patch('rbox.delivery.capacity.CLEANUP_TIMEOUT', 0.1):
             with self.assertRaisesRegex(ValueError, '0 bytes free; requires 100 bytes'):
@@ -89,6 +92,7 @@ class ReceiveCapacityTests(CleanFixture):
                       f'lease = open({str(lease)!r}, "w")\n'
                       'fcntl.flock(lease, fcntl.LOCK_EX)\n'
                       f'Path({str(marker)!r}).touch()\nwhile True: pass')
+        (self.root / 'inbox').mkdir()
         source = (f'import subprocess\nsubprocess.Popen([{sys.executable!r}, "-c", '
                   f'{descendant!r}])\nwhile True: pass')
         with patch('shutil.disk_usage', return_value=SimpleNamespace(free=0)), \

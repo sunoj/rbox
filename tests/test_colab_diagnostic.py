@@ -1,6 +1,7 @@
 # Failed Colab master diagnostics through hermetic CLI and SSH executables.
 # Verifies captured bridge errors, private output suppression and no second bridge.
 import shlex
+import time
 import unittest
 from unittest.mock import patch
 
@@ -21,6 +22,10 @@ class ColabDiagnosticTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as caught:
             transport.ssh_argv(self.box)
         return str(caught.exception)
+
+    def generic(self) -> str:
+        home = session.directory(self.box.name)
+        return f"Colab SSH master failed (ssh exit code 255); details in {home}/bridge.err and master.err"
 
     def test_stale_session_names_cause_and_manual_remedy(self) -> None:
         message = self.failure(
@@ -50,8 +55,52 @@ class ColabDiagnosticTests(unittest.TestCase):
         self.assertIn("HTTP 429", message)
 
     def test_unknown_failure_keeps_ssh_exit_code(self) -> None:
-        self.assertEqual(self.failure("unrecognised private response"),
-                         "Colab SSH master failed (ssh exit code 255)")
+        self.assertEqual(self.failure("unrecognised private response"), self.generic())
+
+    def test_fresh_runtime_master_is_retried_until_it_accepts_ssh(self) -> None:
+        (self.root / "master-fail").unlink()
+        (self.root / "master-fail-times").write_text("2")
+        home = session.directory(self.box.name)
+        (home / "allocated").write_text(f"{time.time()} runtime-one\n")
+        with patch.object(transport, "RETRY_SECONDS", 0):
+            transport.ssh_argv(self.box)
+        self.assertEqual(sum("-fN" in row for row in colab_fakes.calls(self.root, "ssh")), 3)
+        self.assertIn("kex_exchange_identification", (home / "master.err").read_text())
+
+    def test_old_or_classified_failures_are_not_retried(self) -> None:
+        home = session.directory(self.box.name)
+        now = time.time()
+        # Too old for another attempt inside the window, from the future, or another runtime.
+        for record in (f"{now - transport.WARMUP_SECONDS + 1} runtime-one", f"{now + 3600} runtime-one",
+                       f"{now} runtime-two", "garbage"):
+            with self.subTest(record=record):
+                (home / "allocated").write_text(record + "\n")
+                self.assertEqual(self.failure(""), self.generic())
+        (home / "allocated").write_text(f"{now} runtime-one\n")
+        self.assertIn("HTTP 429", self.failure("(HTTP 429)"))
+        self.assertEqual(sum("-fN" in row for row in colab_fakes.calls(self.root, "ssh")), 5)
+
+    def test_timed_out_master_keeps_its_stderr(self) -> None:
+        home = session.directory(self.box.name)
+        timeout = runner.CommandTimeout("ssh", 30, runner.Result(-9, b"", b"stalled private"))
+        real = runner.run
+
+        def run(argv: list[str], **kwargs: object) -> runner.Result:
+            if "-fN" in argv:
+                raise timeout
+            return real(argv, **kwargs)
+        with patch.object(transport.runner, "run", side_effect=run), \
+                self.assertRaises(runner.CommandTimeout):
+            transport.ssh_argv(self.box)
+        self.assertEqual((home / "master.err").read_bytes(), b"stalled private")
+
+    def test_cli_timeout_names_the_call(self) -> None:
+        home = session.directory(self.box.name)
+        timeout = runner.CommandTimeout("colab", 120, runner.Result(-9, b"", b"private"))
+        with patch.object(session.runner, "run", side_effect=timeout), \
+                self.assertRaisesRegex(RuntimeError, "^Colab CLI new timed out after 120s$"):
+            session.invoke(home, ["new", "-s", self.box.machine])
+        self.assertEqual((home / "cli.err").read_bytes(), b"private")
 
     def test_documented_statuses_use_fixed_reasons(self) -> None:
         for status, reason in ((400, "rejected the SSH public key"),
@@ -71,18 +120,16 @@ class ColabDiagnosticTests(unittest.TestCase):
         self.assertIn("HTTP 429", self.failure("(HTTP 429)"))
         self.assertEqual(capture.read_text(), "(HTTP 429)")
         self.assertEqual(capture.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(self.failure(""), "Colab SSH master failed (ssh exit code 255)")
+        self.assertEqual(self.failure(""), self.generic())
         self.assertEqual(capture.read_bytes(), b"")
 
     def test_only_last_64_kib_are_classified(self) -> None:
-        self.assertEqual(self.failure("(HTTP 429)" + "x" * 65536),
-                         "Colab SSH master failed (ssh exit code 255)")
+        self.assertEqual(self.failure("(HTTP 429)" + "x" * 65536), self.generic())
         self.assertIn("HTTP 401", self.failure("x" * 65536 + "(HTTP 401)"))
 
     def test_missing_capture_does_not_leak(self) -> None:
         home = session.directory(self.box.name)
-        self.assertEqual(transport.master_failure(home, self.box, "runtime-one", 255),
-                         "Colab SSH master failed (ssh exit code 255)")
+        self.assertEqual(transport.master_failure(home, self.box, "runtime-one", 255), self.generic())
 
     def test_master_redirect_is_quoted_and_workers_never_bridge(self) -> None:
         home = self.root / "state with 'quotes' and % signs"

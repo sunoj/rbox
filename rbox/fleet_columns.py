@@ -26,7 +26,8 @@ def free_column(sample: BoxStatus) -> str:
     if sample.free_gib is None:
         return "? ? ? ? ? ?"
     holder = sample.holder or Holder("-", "-", 0)
-    return (f"{sample.free_gib:.1f}GiB {holder.job} {holder.repo} "
+    inodes = "" if sample.free_inodes is None else f"(inodes:{sample.free_inodes})"
+    return (f"{sample.free_gib:.1f}GiB{inodes} {holder.job} {holder.repo} "
             f"{holder.age_s}s {idle_column(sample.holder)} {sample.waiting}" +
             (f" slots {sample.free_slots}/{sample.slots} free; {holder_column(sample)}"
              if sample.slots is not None else ""))

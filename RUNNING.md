@@ -10,6 +10,12 @@ Reset replacements rank after measured boxes; read-only admin probes check the b
 Only absent or strictly owned records show `RESET: auto-ensure on next use`; present corrupt, old-format
 or foreign records show `FOREIGN STAMP: run rbox ensure explicitly`, also when ownership is unreadable.
 Timestamps grant no overwrite authority. Owned stale stamps show `STALE: auto-ensure on next use`.
+A reset box whose stamp and foreign writer record both equal this client's expected stamp also shows
+RESET: its next use adopts it (records identity, marks it ensured, runs `after_ensure`) with no bootstrap
+and no stamp or writer-record write; the writer record must name host, user and config hash.
+Because reset boxes rank last, `pick` and automatic selection for `run`, `sync` and `exec` start a
+detached `rbox heal <box>` for each `RESET: auto-ensure on next use` box they skip; foreign stamps
+never heal. One heal runs per box; a failure waits 30 minutes. Logs: `$XDG_STATE_HOME/rbox/heal/<box>.log`.
 Other failed probes drop that box; `df -Pk` drops boxes below `min_free_gib` (default 10 GiB).
 Eligible boxes rank by: non-reset, warm-cache affinity, `[scheduling.preferred]` affinity, idle,
 matching stamps, lower integer `priority` (default 0), lower one-minute load/`nproc`, more free disk,

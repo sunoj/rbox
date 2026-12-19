@@ -74,7 +74,8 @@ def signal_home(home: Path, number: signal.Signals,
     return found
 
 
-def waitfor(predicate: Callable[[], bool], timeout: float, interval: float = 1) -> bool:
+def waitfor(predicate: Callable[[], bool], timeout: float, interval: float = 0.05) -> bool:
+    """Poll until predicate holds; the timeout is a ceiling, so a generous one costs nothing."""
     deadline = time.monotonic() + timeout
     while not predicate():
         if time.monotonic() >= deadline:

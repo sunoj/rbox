@@ -40,6 +40,13 @@ elif program == "ssh":
             master.unlink(missing_ok=True)
         sys.exit(0 if master.exists() else 1)
     if "-fN" in args:
+        countdown = root / "master-fail-times"
+        if countdown.exists():
+            left = int(countdown.read_text())
+            countdown.write_text(str(left - 1))
+            if left > 0:
+                print("kex_exchange_identification: Connection closed", file=sys.stderr)
+                sys.exit(255)
         if (root / "master-fail").exists():
             proxy = next(arg.split("=", 1)[1] for arg in args
                          if arg.startswith("ProxyCommand="))

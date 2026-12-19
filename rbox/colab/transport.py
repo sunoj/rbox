@@ -5,6 +5,7 @@ import os
 import re
 import shlex
 import stat
+import time
 from pathlib import Path
 
 from rbox import runner
@@ -12,6 +13,9 @@ from rbox.config import Box
 from rbox.colab import session
 
 BRIDGE_ERROR_LIMIT = 64 * 1024
+# A fresh runtime reports READY before it accepts SSH (2026-11-30: one failure, fine a minute later).
+WARMUP_SECONDS = 90.0
+RETRY_SECONDS = 5.0
 STATUS_REASONS = {
     "400": "rejected the SSH public key",
     "401": "authentication failed",
@@ -21,20 +25,23 @@ STATUS_REASONS = {
 }
 
 
-def master_failure(home: Path, box: Box, endpoint: str, code: int) -> str:
-    generic = f"Colab SSH master failed (ssh exit code {code})"
+def bridge_status(home: Path) -> str | None:
     try:
         with (home / "bridge.err").open("rb") as capture:
             capture.seek(0, os.SEEK_END)
             capture.seek(max(0, capture.tell() - BRIDGE_ERROR_LIMIT))
             stderr = capture.read(BRIDGE_ERROR_LIMIT)
     except OSError:
-        return generic
+        return None
     # Only fixed classifications escape this boundary, never CLI text or response bodies.
     status = re.search(rb"\(HTTP (400|401|403|404|429|502)\)", stderr)
-    if status is None:
-        return generic
-    value = status[1].decode("ascii")
+    return None if status is None else status[1].decode("ascii")
+
+
+def master_failure(home: Path, box: Box, endpoint: str, code: int) -> str:
+    value = bridge_status(home)
+    if value is None:
+        return f"Colab SSH master failed (ssh exit code {code}); details in {home}/bridge.err and master.err"
     prefix = f"{box.name}: Colab runtime {endpoint} "
     if value == "429":
         return (prefix + "already has an SSH session (HTTP 429). "
@@ -98,13 +105,29 @@ def ssh_argv(box: Box, *, connect_timeout: int = 10,
             raise RuntimeError(f"{box.name}: no Colab runtime; run rbox ensure {box.name}")
         base = options(home, box, ident, connect_timeout)
         if runner.run(base + ["-O", "check", "root@colab"]).code:
-            result = runner.run(master_argv(base, home))
-            if result.code:
-                raise RuntimeError(master_failure(home, box, ident, result.code)) from None
+            start_master(home, box, ident, base)
     # A failed multiplex lookup must not open a second vendor connection.
     index = next(i for i, value in enumerate(base) if value.startswith("ProxyCommand="))
     base[index] = "ProxyCommand=false"
     return base + ["-o", "ControlMaster=no", "root@colab"]
+
+
+def start_master(home: Path, box: Box, endpoint: str, base: list[str]) -> None:
+    """Retries an unclassified failure while the runtime is fresh; ssh's own stderr stays private."""
+    allocated = session.allocated_at(home, endpoint)
+    deadline = -1.0 if allocated is None else allocated + WARMUP_SECONDS
+    while True:
+        try:
+            result = runner.run(master_argv(base, home))
+        except runner.CommandTimeout as error:
+            session.private(home / "master.err", error.result.stderr)
+            raise
+        if not result.code:
+            return
+        session.private(home / "master.err", result.stderr)
+        if bridge_status(home) is not None or time.time() + RETRY_SECONDS > deadline:
+            raise RuntimeError(master_failure(home, box, endpoint, result.code)) from None
+        time.sleep(RETRY_SECONDS)
 
 
 def command(line: str, user: str, name: str, *, admin: bool = False) -> str:

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from rbox import runner
 from rbox.config import Box, repo_name
-from rbox.scheduling import target_cap
+from rbox.scheduling import space, target_cap
 
 
 def record_command(*arguments: str) -> str:
@@ -109,14 +109,15 @@ def admission(box: Box, repo: str, directory: str) -> str:
                      already_locked=True, protect=directory, legacy=box.repo_slots == 1)
     hint = Path(__file__).with_name("disk_hint.py").read_text()
     return f'''{target_cap.check(repo, box.scheduling.target_cap_for(repo) * 1024 ** 2)}
-disk_free() {{ LC_ALL=C df -Pk "$HOME" | awk 'NR == 2 {{print $4}}'; }}
+{space.SHELL}
 ( {cleanup}
 ) >&2
-free=$(disk_free)
+read -r free inodes <<< "$(rbox_disk "$HOME")"
 [[ "$free" =~ ^[0-9]+$ ]] || {{ echo 'Invalid disk probe' >&2; exit 1; }}
 if (( free < {box.free_floor_gib * 1024 ** 2} )); then
-    awk -v free="$free" -v box={shlex.quote(box.name)} -v floor={box.free_floor_gib} \
-        'BEGIN {{printf "rbox: %s %.1f GiB free; requires %s GiB\\n", box, free / 1048576, floor}}' >&2
+    awk -v free="$free" -v inodes="$inodes" -v box={shlex.quote(box.name)} -v floor={box.free_floor_gib} \
+        'BEGIN {{if (inodes != "") note = " (" inodes " inodes free)"
+        printf "rbox: %s %.1f GiB free; requires %s GiB%s\\n", box, free / 1048576, floor, note}}' >&2
     python3 -c {shlex.quote(hint)} {shlex.quote(box.name)} || true
     exit 69
 fi

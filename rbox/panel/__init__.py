@@ -1,4 +1,4 @@
-# Long-running fleet publisher and opt-in macOS LaunchAgent installation.
+# Long-running fleet publisher and opt-in service installation (macOS LaunchAgent, Linux systemd user unit).
 # Exports main; depends on panel view/publisher, configuration and the runner seam.
 import argparse
 import fcntl
@@ -8,7 +8,6 @@ import plistlib
 import shlex
 import sys
 import time
-import tomllib
 from pathlib import Path
 
 from rbox import config, fleet, runner
@@ -17,17 +16,6 @@ from rbox.panel.view import observation
 
 BIN = Path(__file__).resolve().parents[2] / "bin"
 LABEL = "com.rbox.panel"
-
-
-def shared_box(boxes: list[config.Box]) -> str:
-    with config.config_path().open("rb") as stream:
-        panel = tomllib.load(stream).get("panel", {})
-    if not isinstance(panel, dict):
-        raise ValueError("panel must be a table")
-    shared = panel.get("shared_box", max(boxes, key=lambda box: box.priority).name)
-    if not isinstance(shared, str) or shared not in {box.name for box in boxes}:
-        raise ValueError("panel.shared_box must name a configured box")
-    return shared
 
 
 def snapshot(boxes: list[config.Box]) -> list[fleet.BoxStatus]:
@@ -45,27 +33,58 @@ def snapshot(boxes: list[config.Box]) -> list[fleet.BoxStatus]:
         return [fleet.BoxStatus(box.name) for box in boxes]
 
 
+def arguments(interval: int, session: str | None) -> list[str]:
+    command = [sys.executable, str(BIN / "rbox-panel"), "--interval", str(interval)]
+    return command + ["--session-id", session] if session else command
+
+
+def environment() -> dict[str, str]:
+    keys = ("RBOX_CONFIG", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "HIBOSS_PROJECT_DIR", "HIBOSS_PROFILE")
+    values = {key: os.environ[key] for key in keys if key in os.environ}
+    values["PATH"] = os.environ.get("PATH", "/usr/bin:/bin:/usr/local/bin")
+    return values
+
+
 def install(interval: int, session: str | None) -> Path:
+    if sys.platform.startswith("linux"):
+        return install_systemd(interval, session)
     home = Path.home()
     directory = home / ".rbox"
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = home / "Library/LaunchAgents" / f"{LABEL}.plist"
     path.parent.mkdir(parents=True, exist_ok=True)
-    arguments = [sys.executable, str(BIN / "rbox-panel"), "--interval", str(interval)]
-    if session:
-        arguments += ["--session-id", session]
-    environment = {key: os.environ[key] for key in
-                   ("RBOX_CONFIG", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "HIBOSS_PROJECT_DIR")
-                   if key in os.environ}
-    environment["PATH"] = os.environ.get("PATH", "/usr/bin:/bin:/usr/local/bin")
     document = plistlib.loads(path.read_bytes()) if path.exists() else {}
-    document.update({"Label": LABEL, "ProgramArguments": arguments, "KeepAlive": True,
-                     "WorkingDirectory": str(BIN.parent), "EnvironmentVariables": environment,
+    document.update({"Label": LABEL, "ProgramArguments": arguments(interval, session), "KeepAlive": True,
+                     "WorkingDirectory": str(BIN.parent), "EnvironmentVariables": environment(),
                      "StandardOutPath": str(directory / "panel.log"),
                      "StandardErrorPath": str(directory / "panel.log")})
     path.write_bytes(plistlib.dumps(document, sort_keys=False))
     print(f"launchctl bootstrap gui/{os.getuid()} {shlex.quote(str(path))}")
     return path
+
+
+def install_systemd(interval: int, session: str | None) -> Path:
+    """A user unit that restarts after a minute, not at once, so a fault cannot spin."""
+    directory = Path.home() / ".rbox"
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = Path.home() / ".config/systemd/user/rbox-panel.service"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["[Unit]", "Description=rbox fleet card publisher", "",
+             "[Service]", f"ExecStart={shlex.join(arguments(interval, session))}",
+             f"WorkingDirectory={BIN.parent}", "Restart=always", "RestartSec=60",
+             *(f"Environment={shlex.quote(f'{key}={value}')}" for key, value in environment().items()),
+             f"StandardOutput=append:{directory / 'panel.log'}",
+             f"StandardError=append:{directory / 'panel.log'}", "",
+             "[Install]", "WantedBy=default.target", ""]
+    path.write_text("\n".join(lines))
+    print("systemctl --user daemon-reload && systemctl --user enable --now rbox-panel.service")
+    return path
+
+
+def cycle(publisher: Publisher) -> None:
+    boxes = config.load()
+    task = observation(snapshot(boxes), publisher.trends())
+    publisher.observe(task, [box.name for box in boxes])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -85,14 +104,16 @@ def main(argv: list[str] | None = None) -> int:
         with (directory / "panel.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             publisher = Publisher(directory / "panel.json", args.interval, args.session_id)
+            if args.action == "once":
+                cycle(publisher)
+                return 0
             while True:
                 started = time.monotonic()
-                boxes = config.load()
-                shared = shared_box(boxes)
-                task = observation(snapshot(boxes), shared, publisher.history(shared))
-                publisher.observe(task, [box.name for box in boxes], shared)
-                if args.action == "once":
-                    return 0
+                try:
+                    cycle(publisher)
+                except (OSError, ValueError, RuntimeError) as error:
+                    # Exiting would let launchd restart at once; retry on the next interval.
+                    print(f"rbox-panel: {error}", file=sys.stderr)
                 time.sleep(max(0, args.interval - (time.monotonic() - started)))
     except (OSError, ValueError, RuntimeError) as error:
         print(f"rbox-panel: {error}", file=sys.stderr)

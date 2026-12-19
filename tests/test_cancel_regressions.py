@@ -111,4 +111,4 @@ class CancelRegressions(unittest.TestCase):
         source = jobs.launch_script(remote, KEY, "demo", "fixture", "", "~", 1, 1)
         self.assertIn("rbox_run /bin/bash <<'RBOX_", source)
         self.assertNotIn("rbox_run /bin/bash -c", source)
-        self.assertLess(source.index("disk_free()"), source.index('mkdir -p "$HOME/.rbox/jobs"'))
+        self.assertLess(source.index("rbox_disk()"), source.index('mkdir -p "$HOME/.rbox/jobs"'))

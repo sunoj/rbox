@@ -44,7 +44,10 @@ allocation consumes compute units. Name the box explicitly.
 `rbox stop <box>` releases the runtime when the work is done, so it stops spending compute units.
 It runs `stop` against the box's own session file (the plain CLI's session list does not show
 rbox's runtimes), then lists sessions again and fails if the runtime is still there. A box with no
-runtime is a no-op; non-Colab boxes are refused. Stopping destroys the runtime disk.
+runtime is a no-op; non-Colab boxes are refused. Stopping destroys the runtime disk, so `stop` first
+observes the runtime's unfinished tasks and pulls each finished task's state, exit code and complete
+log into the local store; `rbox task` and `rbox task-log` then answer from that copy. It names any
+task still unfinished, which the stop destroys. Task outputs are not copied: fetch them first.
 
 ## State and transport
 
@@ -83,6 +86,14 @@ healthy. A failed master start classifies its own bridge's captured stderr; HTTP
 reports the runtime and the remedy. First check that no other client is using the box. If the
 session is stale, run `rbox stop <box>`, then `rbox ensure <box>`.
 Stopping destroys the runtime disk and running tasks. rbox never replaces it automatically.
+
+## Failed CLI calls and fresh runtimes
+
+A runtime can report READY before it accepts SSH. For 90 seconds after `ensure` allocates it, an
+unclassified master failure is retried every 5 seconds; a classified one (HTTP 4xx/502) is not.
+Errors name the failed CLI call (`sessions`, `new`, `stop`) with its exit code, timeout or HTTP
+status only. The vendor's text stays in the box's private state directory, mode 0600: `cli.err`
+for the last failed CLI call, `bridge.err` and `master.err` for the last master start.
 
 ## Lifetime and task outcomes
 

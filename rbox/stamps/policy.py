@@ -47,12 +47,28 @@ def automatic(state: State, actual: str, expected: str, record: dict[str, object
     return actual == expected
 
 
+def adopts(record: dict[str, object] | None, actual: str, expected: str) -> bool:
+    """An attributed writer record naming exactly the expected stamp: that environment is this client's."""
+    return (bool(actual) and actual == expected and isinstance(record, dict) and record.get("stamp") == actual
+            and all(isinstance(record.get(key), str) and record[key] for key in ("host", "user", "config_hash")))
+
+
+def adoptable(remote: Remote, actual: str, expected: str) -> bool:
+    """A reset box another client brought to this client's exact stamp; never from a cached map."""
+    peer = remote.peer
+    if (remote.state.data.get("reset_pending") is not True or peer is None or peer.cache_age is not None
+            or not actual or actual != expected):
+        return False
+    record = writer(remote)
+    return adopts(record, actual, expected) and not owned(record, identity(remote.box), actual)
+
+
 def readiness(remote: Remote, actual: str, expected: str) -> str:
     state = remote.state
     reset = state.data.get("reset_pending") is True
     record = writer(remote) if reset or (actual and actual != expected) else {}
     allowed = automatic(state, actual, expected, record, identity(remote.box))
-    if reset and allowed:
+    if reset and (allowed or adopts(record, actual, expected)):
         return "RESET: auto-ensure on next use"
     if actual == expected and not reset:
         return "ok"
@@ -71,7 +87,8 @@ def reset_readiness(box: Box, peer: Peer) -> str:
     try:
         result = remote.execute(home + 'cat "$HOME/.rbox/stamp" 2>/dev/null || true',
                                 admin=True, timeout=10).check()
-        return readiness(remote, result.stdout.decode().strip(), "")
+        from rbox.ensure import stamp
+        return readiness(remote, result.stdout.decode().strip(), stamp(box))
     except (OSError, ValueError, RuntimeError):
         return f"FOREIGN STAMP: run `rbox ensure {box.name}` explicitly"
 

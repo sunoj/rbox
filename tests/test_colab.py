@@ -59,8 +59,12 @@ class ColabTests(unittest.TestCase):
         (home / "sessions.json").write_text('{"rbox-box-e":{"endpoint":"runtime-one"}}')
         self.assertEqual(session.peer(self.box).identity, ("runtime-one", ""))
         (self.root / "cli-fail").touch()
-        with self.assertRaisesRegex(RuntimeError, "^Colab CLI request failed$"):
+        with self.assertRaisesRegex(RuntimeError, "^Colab CLI sessions failed \\(exit code 1\\); details in ") \
+                as caught:
             session.peer(self.box)
+        self.assertNotIn("private-response", str(caught.exception))
+        self.assertEqual((home / "cli.err").read_text(), "private-response\n")
+        self.assertEqual((home / "cli.err").stat().st_mode & 0o777, 0o600)
 
     def test_concurrent_master_and_session_created_once(self) -> None:
         expected = ensure.stamp(self.box, None).encode()

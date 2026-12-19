@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
-from clean_support import CleanFixture
+from clean_support import ABOVE_FLOOR_KIB, CleanFixture
 from rbox import config, runner, scheduling
 from rbox.scheduling import target_cap, targets
 
@@ -96,7 +96,8 @@ class TargetPruneTests(CleanFixture):
         old, new = self.copies()
         (old.parent.parent / "incremental").mkdir()
         self.tool("df", 'free=1024\n'
-                  '[[ -e "$HOME/.rbox/target/demo/debug/deps/test_bin-0000000000000001" ]] || free=20971520\n'
+                  '[[ -e "$HOME/.rbox/target/demo/debug/deps/test_bin-0000000000000001" ]] || free='
+                  + str(ABOVE_FLOOR_KIB) + '\n'
                   'printf "Filesystem 1024-blocks Used Available Capacity Mounted on\\n'
                   'fixture 99999999 1 %s 1%% /\\n" "$free"')
         box = config.parse_box({"name": "box-a"})

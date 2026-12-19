@@ -7,6 +7,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+if __name__ != "__main__":
+    from rbox.scheduling.space import inode_note, usable_bytes
+
 
 CLEANUP_TIMEOUT = 30
 
@@ -16,8 +19,9 @@ def imports(runtime: Path) -> None:
 
 
 def capacity_source() -> str:
-    deletion = Path(__file__).parents[1] / "scheduling/deletion.py"
-    source = runpy.run_path(str(deletion))["bundle"]()
+    scheduling = Path(__file__).parents[1] / "scheduling"
+    source = "".join(runpy.run_path(str(scheduling / name))["bundle"]()
+                     for name in ("deletion.py", "space.py"))
     source += "clean = types.ModuleType('rbox.clean')\nclean.__path__ = []\n"
     source += "sys.modules[clean.__name__] = clean\n"
     for name in ("task_work", "inputs"):
@@ -35,17 +39,19 @@ deadline = time.monotonic() + 25
 root = Path(sys.argv[1])
 floor = int(sys.argv[2])
 from contextlib import closing
+from rbox.scheduling.space import capped
 try:
     clean.task_work.regular(root, root / 'inbox/tasks.sqlite')
 except FileNotFoundError:
-    sys.exit(0)  # no journal yet: nothing terminal to reclaim
+    print('rbox: capacity cleanup skipped: no task journal yet', file=sys.stderr)
+    sys.exit(0)  # nothing terminal to reclaim
 with closing(clean.task_work.sqlite3.connect(
         (root / 'inbox/tasks.sqlite').as_uri() + '?mode=ro', uri=True)) as database:
     protected = tuple(root / 'task-work' / key for key, spec in
                       database.execute("SELECT id,spec FROM tasks WHERE state != 'CANCELLED'")
                       if clean.task_work.json.loads(spec).get('outputs'))
 def enough(freed):
-    return time.monotonic() >= deadline or shutil.disk_usage(root).free >= floor
+    return time.monotonic() >= deadline or capped(shutil.disk_usage(root).free, root) >= floor
 if not enough(0):
     clean.task_work.clean(root, float('inf'), '', False, '', stop=enough, protected=protected)
 if not enough(0):
@@ -54,9 +60,13 @@ if not enough(0):
 '''
 
 
+def staging_capacity(root: Path, size: int) -> None:
+    if usable_bytes(root) < size * 4 + 8 * 1024 ** 2:
+        raise ValueError(f"Insufficient task staging capacity{inode_note(root)}")
+
+
 def result_capacity(root: Path, floor: int, source: str) -> None:
-    import shutil
-    if shutil.disk_usage(root).free < floor:
+    if usable_bytes(root) < floor:
         try:
             with subprocess.Popen([sys.executable, '-I', '-c', source, str(root.parent), str(floor)],
                                   stdout=subprocess.DEVNULL, stderr=sys.stderr,
@@ -68,7 +78,7 @@ def result_capacity(root: Path, floor: int, source: str) -> None:
                     child.wait()
         except OSError:
             pass
-    free = shutil.disk_usage(root).free
+    free = usable_bytes(root)
     if free < floor:
         raise ValueError(f"Insufficient task result capacity: {free} bytes free; "
-                         f"requires {floor} bytes")
+                         f"requires {floor} bytes{inode_note(root)}")

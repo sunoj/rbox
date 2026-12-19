@@ -117,7 +117,7 @@ class PickTests(unittest.TestCase):
             self.assertIn("builder@box-a-1.example.ts.net", probe.args[0])
             self.assertLessEqual(probe.kwargs["timeout"], 10)
             self.assertIn('flock -n "$HOME/.rbox/lock" true', probe.kwargs["data"].decode())
-            self.assertIn('LC_ALL=C df -Pk "$HOME"', probe.kwargs["data"].decode())
+            self.assertIn('rbox_disk "$HOME"', probe.kwargs["data"].decode())
         state = State(self.box.name)
         state.data["identity"] = ["previous-id", "synthetic-key"]
         state.save()
@@ -172,6 +172,13 @@ class PickTests(unittest.TestCase):
         self.assertEqual(output.getvalue(), "")
         self.assertEqual(error.getvalue(), "rbox: box-a below min_free_gib (0.3 GiB free) tools rust\n"
                          "rbox: no eligible boxes\n")
+
+    def test_cli_rejects_a_box_without_inodes_and_names_them(self) -> None:
+        with patch.object(pick, "status", return_value=self.peers), \
+                patch.object(pick.Remote, "execute", return_value=runner.Result(0, b"0\n0\n4\n0 0\n")), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(cli.main(["pick"]), 1)
+        self.assertIn("rbox: box-a below min_free_gib (0.0 GiB free; 0 inodes free)", error.getvalue())
 
     def test_priority_is_an_integer_defaulting_to_zero_and_not_in_stamp(self) -> None:
         self.assertEqual(self.box.priority, 0)

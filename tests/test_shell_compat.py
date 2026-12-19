@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
-from clean_support import CleanFixture
+from clean_support import ABOVE_FLOOR_KIB, CleanFixture
 from gc_shell_support import alive, mock_gc
 from rbox import admin, clean, config, ensure, fleet, job_records, jobs, pick, runner, scheduling, transfer
 from rbox.clean import timer
@@ -105,9 +105,10 @@ test "$(normalize_path "$root/")" = "$root"
         self.assertEqual(result.code, 0, result.stderr)
 
     def test_admission_executes_cleanup_under_nounset(self) -> None:
-        self.tool("df", 'n=$(cat "$HOME/probes" 2>/dev/null || echo 0)\n'
+        self.tool("df", '[[ "$1" != -Pi ]] || exit 1\n'
+                  'n=$(cat "$HOME/probes" 2>/dev/null || echo 0)\n'
                   'n=$((n + 1)); echo "$n" > "$HOME/probes"\n'
-                  'free=20971520; (( n >= 3 )) || free=1024\n'
+                  f'free={ABOVE_FLOOR_KIB}; (( n >= 3 )) || free=1024\n'
                   'printf "Filesystem Blocks Used Available Capacity Mounted\\n'
                   'fixture 99999999 1 %s 1%% /\\n" "$free"')
         box = replace(self.box, scheduling=config.Scheduling(min_free_gib=10))
@@ -134,9 +135,9 @@ test "$(normalize_path "$root/")" = "$root"
     def test_sync_payload_receive_and_apply_under_nounset(self) -> None:
         payload = self.home / "payload"
         head = self.payload(payload)
-        # Pin the probe above the 10 GiB floor; the host disk must not decide admission.
+        # Pin the probe above the default floor; the host disk must not decide admission.
         self.tool("df", "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n"
-                  "fixture 99999999 1 20971520 1%% /\\n'\n")
+                  f"fixture 99999999 1 {ABOVE_FLOOR_KIB} 1%% /\\n'\n")
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode="w:gz") as output:
             for path in payload.iterdir():

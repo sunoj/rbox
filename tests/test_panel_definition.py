@@ -17,7 +17,7 @@ class DefinitionTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.path = Path(temporary.name) / "panel.json"
-        self.task = view.observation([], "box-a", [])
+        self.task = view.observation([])
         self.document = view.publication(self.task, [], 60, None)
         self.fake = Panels(self.document)
         self.cache: dict[str, object] = {
@@ -28,9 +28,8 @@ class DefinitionTests(unittest.TestCase):
         seam.start()
         self.addCleanup(seam.stop)
 
-    def changed(self) -> dict[str, object]:
-        # A shared-box label changes only spec; live data is excluded from fingerprint.
-        return {**self.task, "seriesLabel": "box-b free GiB"}
+    # Another box list changes only the spec and schema; live data is excluded from the fingerprint.
+    CHANGED = ["box-b"]
 
     def test_spec_replacement_preserves_legacy_cache_and_exact_cas(self) -> None:
         for lease, expected in (("1970-01-01T00:01:40Z", None),
@@ -44,7 +43,7 @@ class DefinitionTests(unittest.TestCase):
                 self.fake.revision = 3
                 self.fake.successful.clear()
                 producer = publisher.Publisher(self.path)
-                producer.observe(self.changed(), [], "box-b", now=100)
+                producer.observe(self.task, self.CHANGED, now=100)
                 body = self.fake.bodies[-1]
                 self.assertEqual(set(body), {"protocolVersion", "expectedMetadataVersion",
                     "expectedDefinitionRevision", "expectedEpoch", "expectedState", "catalogId",
@@ -52,8 +51,8 @@ class DefinitionTests(unittest.TestCase):
                 self.assertEqual((body["expectedMetadataVersion"], body["expectedDefinitionRevision"]), (4, 3))
                 self.assertEqual(body["expectedEpoch"], expected)
                 self.assertEqual(body["expectedState"], {"epoch": "epoch-a", "sequence": 7})
-                self.assertEqual(body["initialState"], {"task": self.changed()})
-                self.assertEqual(body["spec"], view.publication(self.changed(), [], 60, None)["spec"])
+                self.assertEqual(body["initialState"], {"task": self.task})
+                self.assertEqual(body["spec"], view.publication(self.task, self.CHANGED, 60, None)["spec"])
                 self.assertEqual(producer.cache["panelId"], "panel-current")
                 self.assertEqual(producer.cache["runId"], "run-a")
                 self.assertEqual(producer.cache["renewedAt"], 100)
@@ -62,15 +61,15 @@ class DefinitionTests(unittest.TestCase):
 
     def test_unchanged_layout_never_replaces_definition(self) -> None:
         producer = publisher.Publisher(self.path)
-        producer.observe(self.task, [], "box-a", now=100)
-        producer.observe(self.task, [], "box-a", now=101)
+        producer.observe(self.task, [], now=100)
+        producer.observe(self.task, [], now=101)
         self.assertFalse(self.fake.actions("definition"))
         self.assertEqual(len(self.fake.actions("list")), 1)
 
     def test_repeated_layout_cycle_uses_distinct_successful_definition_keys(self) -> None:
         producer = publisher.Publisher(self.path)
-        for task in (self.changed(), self.task, self.changed()):
-            producer.observe(task, [], "box-a", now=100)
+        for names in (self.CHANGED, [], self.CHANGED):
+            producer.observe(self.task, names, now=100)
             self.assertEqual(producer.cache["panelId"], "panel-current")
         definitions = self.fake.actions("definition")
         self.assertEqual(len(definitions), 3)
@@ -88,7 +87,7 @@ class DefinitionTests(unittest.TestCase):
                 self.fake.calls.clear()
                 self.fake.successful.clear()
                 self.fake.faults = [fault]
-                publisher.Publisher(self.path).observe(self.changed(), [], "box-b", now=100)
+                publisher.Publisher(self.path).observe(self.task, self.CHANGED, now=100)
                 definitions = self.fake.actions("definition")
                 self.assertEqual(len(definitions), 2)
                 self.assertEqual(definitions[0][4] == definitions[1][4], fault != "revision_conflict")
@@ -106,7 +105,7 @@ class DefinitionTests(unittest.TestCase):
                 self.fake.calls.clear()
                 producer = publisher.Publisher(self.path)
                 with self.assertRaisesRegex(RuntimeError, faults[-1]):
-                    producer.observe(self.changed(), [], "box-b", now=100)
+                    producer.observe(self.task, self.CHANGED, now=100)
                 self.assertEqual(len(self.fake.actions("definition")), len(faults))
                 self.assertEqual(publisher.read(self.path), self.cache)
                 self.assertEqual(producer.cache, self.cache)
@@ -115,7 +114,7 @@ class DefinitionTests(unittest.TestCase):
                 self.assertEqual(self.fake.successful, {})
 
     def test_fake_replays_only_identical_successful_commands(self) -> None:
-        publisher.Publisher(self.path).observe(self.changed(), [], "box-b", now=100)
+        publisher.Publisher(self.path).observe(self.task, self.CHANGED, now=100)
         body = copy.deepcopy(self.fake.bodies[-1])
         path = self.path.parent / "definition.json"
         path.write_text(json.dumps(body))
@@ -134,7 +133,7 @@ class DefinitionTests(unittest.TestCase):
     def test_ended_definition_falls_back_to_new_panel(self) -> None:
         self.fake.faults = ["panel_ended"]
         producer = publisher.Publisher(self.path)
-        producer.observe(self.changed(), [], "box-b", now=100)
+        producer.observe(self.task, self.CHANGED, now=100)
         self.assertEqual(len(self.fake.actions("definition")), 1)
         self.assertEqual(len(self.fake.actions("complete")), 1)
         self.assertEqual(len(self.fake.actions("publish")), 1)
@@ -142,14 +141,14 @@ class DefinitionTests(unittest.TestCase):
 
     def test_immutable_changes_complete_and_publish(self) -> None:
         for field, value in (("title", "new title"), ("taskKey", "new-key"),
-                             ("lifecycle", {"mode": "run", "ttlSeconds": 30}),
+                             ("lifecycle", {"mode": "run", "initialVisibilitySeconds": 30}),
                              ("sessionId", "new-session")):
             with self.subTest(field=field):
                 publisher.save(self.path, {**self.cache, "layout": self.document})
                 self.fake.calls.clear()
                 changed = {**self.document, field: value}
                 with patch.object(publisher, "publication", return_value=changed):
-                    publisher.Publisher(self.path).observe(self.task, [], "box-a", now=100)
+                    publisher.Publisher(self.path).observe(self.task, [], now=100)
                 self.assertFalse(self.fake.actions("definition"))
                 self.assertEqual(len(self.fake.actions("complete")), 1)
                 self.assertEqual(len(self.fake.actions("publish")), 1)
@@ -158,7 +157,7 @@ class DefinitionTests(unittest.TestCase):
         previous = {**self.document, "sessionId": "old-session"}
         self.fake.document = previous
         publisher.save(self.path, {**self.cache, "definition": publisher.definition(previous)})
-        publisher.Publisher(self.path).observe(self.task, [], "box-a", now=100)
+        publisher.Publisher(self.path).observe(self.task, [], now=100)
         self.assertFalse(self.fake.actions("definition"))
         self.assertEqual(len(self.fake.actions("complete")), 1)
         self.assertEqual(len(self.fake.actions("publish")), 1)

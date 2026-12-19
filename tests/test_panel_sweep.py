@@ -19,7 +19,7 @@ class SweepTests(unittest.TestCase):
     setUp = test_hiboss_node.NodeTests.setUp
 
     def service(self, key: str, current: str) -> Panels:
-        service = Panels(view.publication(view.observation([], "box-a", []), [], 60, None))
+        service = Panels(view.publication(view.observation([]), [], 60, None))
         service.pages = [[card("old-a", key), card(current, key), card("other", "other-key"),
                           card("ended", key, "completed")],
                          [card("old-b", key), card("failed", key, "failed")]]
@@ -38,14 +38,14 @@ class SweepTests(unittest.TestCase):
         service = self.service("rbox-fleet", "panel-current")
         service.fail_complete = {"old-a"}
         path = self.home / "panel.json"
-        task = view.observation([], "box-a", [])
+        task = view.observation([])
         publisher.save(path, {"panelId": "panel-current", "renewedAt": 100,
                               "definition": publisher.definition(service.document)})
         output = io.StringIO()
         with patch.object(runner, "run", side_effect=service.run), contextlib.redirect_stderr(output):
             producer = publisher.Publisher(path)
-            producer.observe(task, [], "box-a", now=100)
-            producer.observe(task, [], "box-a", now=101)
+            producer.observe(task, [], now=100)
+            producer.observe(task, [], now=101)
         self.assert_sweep(service, "panel-current")
         self.assertEqual(len(service.actions("update")), 2)
         self.assertIn("completion failed", output.getvalue())
@@ -53,15 +53,15 @@ class SweepTests(unittest.TestCase):
 
     def test_fleet_sweeps_after_every_publish_and_restart(self) -> None:
         service = self.service("rbox-fleet", "panel-new")
-        task = view.observation([], "box-a", [])
+        task = view.observation([])
         path = self.home / "panel.json"
         with patch.object(runner, "run", side_effect=service.run):
             producer = publisher.Publisher(path)
-            producer.observe(task, [], "box-a", now=100)
+            producer.observe(task, [], now=100)
             self.assert_sweep(service, "panel-new")
             producer.interval = 120  # Immutable lifecycle change publishes again.
-            producer.observe(task, [], "box-a", now=101)
-            publisher.Publisher(path, interval=120).observe(task, [], "box-a", now=102)
+            producer.observe(task, [], now=101)
+            publisher.Publisher(path, interval=120).observe(task, [], now=102)
         self.assertEqual(len(service.actions("publish")), 2)
         self.assertEqual(len(service.actions("list")), 6)
 
@@ -111,7 +111,7 @@ class SweepTests(unittest.TestCase):
         output = io.StringIO()
         with patch.object(runner, "run", side_effect=run), contextlib.redirect_stderr(output):
             publisher.Publisher(self.home / "panel.json").observe(
-                view.observation([], "box-a", []), [], "box-a", now=100)
+                view.observation([]), [], now=100)
             self.fake.fail = "list"
             self.producer.tick(100)
         self.assertEqual(len(service.actions("update")), 1)

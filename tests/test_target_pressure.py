@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from unittest.mock import patch
 
-from clean_support import CleanFixture
+from clean_support import ABOVE_FLOOR_KIB, CleanFixture
 from rbox import config, runner, scheduling
 from rbox.scheduling import target_cap
 
@@ -20,7 +20,7 @@ class TargetPressureTests(CleanFixture):
         return target
 
     def disk(self, free: int, *, recover: bool = False) -> None:
-        recovery = ('[[ -d "$HOME/.rbox/target/demo/debug/incremental" ]] || free=20971520\n'
+        recovery = ('[[ -d "$HOME/.rbox/target/demo/debug/incremental" ]] || free=' + str(ABOVE_FLOOR_KIB) + '\n'
                     if recover else '')
         self.tool("df", f'free={free}\n' + recovery +
                   'printf "Filesystem 1024-blocks Used Available Capacity Mounted on\\n'

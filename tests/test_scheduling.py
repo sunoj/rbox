@@ -182,12 +182,12 @@ class SchedulingTests(unittest.TestCase):
             uuid.return_value.hex = job
             jobs.start(remote, ["printf", "%s", "literal $(true)"], repo="demo")
         script = run.call_args.kwargs["data"].decode()
-        self.assertLess(test_core.job_lock_end(self, script, 3600), script.index("disk_free()"))
-        self.assertLess(script.index("disk_free()"), script.index("nohup"))
+        self.assertLess(test_core.job_lock_end(self, script, 3600), script.index("rbox_disk()"))
+        self.assertLess(script.index("rbox_disk()"), script.index("nohup"))
         self.assertIn('CARGO_TARGET_DIR="$HOME"/.rbox/target/demo', script)
         script = transfer.checkout("~/.rbox/work/demo/" + "a" * 40, "a" * 40, box=self.box, repo="demo")
-        self.assertLess(test_core.job_lock_end(self, script, 3600), script.index("disk_free()"))
-        self.assertLess(script.index("disk_free()"), script.index("sync_idle_seconds="))
+        self.assertLess(test_core.job_lock_end(self, script, 3600), script.index("rbox_disk()"))
+        self.assertLess(script.index("rbox_disk()"), script.index("sync_idle_seconds="))
         self.assertIn("protected_repo=demo", script)
         self.assertIn("repo_scope=", script)
 

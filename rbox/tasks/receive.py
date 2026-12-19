@@ -19,7 +19,8 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 if __name__ != "__main__":
-    from rbox.delivery.capacity import capacity_source, result_capacity, imports
+    from rbox.delivery.capacity import capacity_source, result_capacity, imports, staging_capacity
+    from rbox.scheduling.space import explain
     from rbox.delivery.cancellation import cancel_receipt
     from rbox.idle_read import read_chunk
     from rbox.launcher.environment import proxy_environment
@@ -29,8 +30,8 @@ if __name__ != "__main__":
     from rbox.delivery.admission import (check_stamp, effective_spec, inspection, publish,
                                          spec_digest, delta_request, acceptance_guard, log_chunk)
 elif "__file__" in globals() and "inspection" not in globals():
-    for helper in ("idle_read", "launcher/environment", "store_identity", "observation_state",
-                   "delivery/markers", "delivery/delta",
+    for helper in ("scheduling/space", "idle_read", "launcher/environment", "store_identity",
+                   "observation_state", "delivery/markers", "delivery/delta",
                    "delivery/bases", "delivery/reconstruct", "delivery/admission", "delivery/fence",
                    "delivery/capacity", "delivery/cancellation"):
         exec((Path(__file__).resolve().parents[1] / f"{helper}.py").read_text())
@@ -195,8 +196,7 @@ def accept(root: Path, key: str, expected: str, size: int, generation: str,
         objects = root / "objects"
         objects.mkdir(exist_ok=True, mode=0o700)
         flush_directory(root)
-        if shutil.disk_usage(root).free < size * 4 + 8 * 1024 ** 2:
-            raise ValueError("Insufficient task staging capacity")
+        staging_capacity(root, size)
         with partial(root, key, expected, size, boundary=boundary) as uploaded, \
                 tempfile.TemporaryDirectory(prefix="upload-", dir=root) as temporary:
             if isinstance(uploaded, dict):
@@ -295,6 +295,6 @@ if __name__ == "__main__":
         main(sys.argv[1:])
     except (ValueError, OSError, RuntimeError) as error:
         refused = sys.argv[1] in ("accept", "delta-accept") and getattr(error, "accept_refused", False)
-        print(json.dumps({"error": str(error), **({"accept_refused": True} if refused else {})}))
-        print(str(error), file=sys.stderr)
+        print(json.dumps({"error": explain(error), **({"accept_refused": True} if refused else {})}))
+        print(explain(error), file=sys.stderr)
         raise SystemExit(1)

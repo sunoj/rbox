@@ -5,6 +5,7 @@ from contextvars import ContextVar
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 from rbox.task_inspection import observation_lock
+from rbox.tasks.model import COMPLETED
 import json
 import time
 
@@ -68,7 +69,7 @@ def tracking(key: str) -> Iterator[None]:
     current: dict[str, object] = {
         'step': 'transport/probe', 'acknowledged': None, 'wire_total': None,
         'wire_digest': None, 'historical_ack': (basis.delivery_error or {}).get('historical_ack'),
-        'payload_total': (0 if basis.state in ('SUCCEEDED', 'FAILED', 'DISCARDED', 'CANCELLED')
+        'payload_total': (0 if basis.state in COMPLETED  # retention may have pruned the payload
                           else payload_file(task_directory(key)).stat().st_size),
         'transport': 'unknown'}
     token = _current.set(current)

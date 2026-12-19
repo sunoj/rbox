@@ -1,5 +1,6 @@
 # Select boxes and report free disk using parallel, bounded build-user probes.
 # Exports Sample, rank, pick and select_box; depends on config, resolver and Remote.
+# Ranking starts background heals of the reset boxes it places behind the chosen box.
 import argparse
 import math
 import sys
@@ -10,24 +11,22 @@ from typing import Callable
 
 from rbox import discovery
 from rbox.config import Box, load, repo_name
-from rbox import scheduling, tools
+from rbox import heal, scheduling, tools
 from rbox.ensure import stamp
 from rbox.stamps.policy import readiness, reset_readiness
 from rbox.remote import Remote
 from rbox.resolver import Peer, resolve, status, unusable, policy_denied
+from rbox.scheduling import space
 from rbox.state import State
 
 PROBE_TIMEOUT = 10.0
-PROBE_SCRIPT = '''set -eu
-mkdir -p "$HOME/.rbox"
+PROBE_SCRIPT = 'set -eu\n' + space.SHELL + '''mkdir -p "$HOME/.rbox"
 busy=0
 flock -n "$HOME/.rbox/lock" true || busy=$?
 case "$busy" in 0|1) ;; *) exit "$busy" ;; esac
 read -r load rest < /proc/loadavg
 cpus=$(nproc)
-disk=$(LC_ALL=C df -Pk "$HOME")
-available=$(printf '%s\\n' "$disk" | awk 'NR == 2 {print $4}')
-printf '%s\\n' "$busy" "$load" "$cpus" "$available"
+printf '%s\\n' "$busy" "$load" "$cpus" "$(rbox_disk "$HOME")"
 cat "$HOME/.rbox/stamp" 2>/dev/null || true
 '''
 
@@ -44,6 +43,7 @@ class Sample:
     readiness: str = "ok"
     free_slots: int | None = None
     holders: str = ""
+    free_inodes: int | None = None  # set when inodes, not blocks, cap free_kib
 
 
 def probe(box: Box, peer: Peer, repo: str | None = None) -> Sample:
@@ -64,7 +64,8 @@ def probe(box: Box, peer: Peer, repo: str | None = None) -> Sample:
     load, cpus = float(fields[1]), int(fields[2])
     if not math.isfinite(load) or load < 0 or cpus <= 0:
         raise ValueError("invalid probe load or CPU count")
-    free_kib = int(fields[3])
+    disk, *inodes = fields[3].split()
+    free_kib, inode_cap = int(disk), int(inodes[0]) if inodes else None
     if free_kib < 0:
         raise ValueError("invalid probe available disk space")
     label = readiness(remote, fields[4] if len(fields) == 5 else "", stamp(box))
@@ -80,7 +81,7 @@ def probe(box: Box, peer: Peer, repo: str | None = None) -> Sample:
     repo_busy = any(h["repo"] == repo for h in holders) if repo else False
     busy = (free == 0 or repo_busy) if free is not None else fields[0] == "1"
     return Sample(busy, label == "ok", load / cpus, free_kib, warm, float(wait),
-                  readiness=label, free_slots=free, holders=detail)
+                  readiness=label, free_slots=free, holders=detail, free_inodes=inode_cap)
 
 
 def rank(boxes: list[Box], peers: list[Peer],
@@ -115,7 +116,9 @@ def rank(boxes: list[Box], peers: list[Peer],
             try:
                 sample = future.result()
                 if not sample.reset and sample.free_kib < box.free_floor_gib * 1024 ** 2:
-                    dropped.append((box, f"below min_free_gib ({sample.free_kib / 1024 ** 2:.1f} GiB free)"))
+                    inodes = "" if sample.free_inodes is None else f"; {sample.free_inodes} inodes free"
+                    gib = sample.free_kib / 1024 ** 2
+                    dropped.append((box, f"below min_free_gib ({gib:.1f} GiB free{inodes})"))
                     continue
                 ranked.append((box, sample, order))
             except Exception as error:
@@ -128,6 +131,9 @@ def rank(boxes: list[Box], peers: list[Peer],
                          if not sample.busy and not sample.reset), default=None)
     ranked.sort(key=lambda item: ranking_key(*item, repo, idle_priority))
     report(ranked, dropped)
+    # Reset boxes rank last, so selection alone would never use, and so never heal, them.
+    heal.start([box.name for box, sample, _ in ranked[1:]
+                if sample.reset and sample.readiness == heal.READY])
     return [box for box, _, _ in ranked]
 
 

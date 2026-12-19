@@ -1,9 +1,8 @@
-# Durable panel publication, daily visibility renewal and one-shot lease recovery.
+# Durable panel publication, per-update visibility renewal and one-shot lease recovery.
 # Exports Publisher; all CLI invocations pass through rbox.runner.
 import hashlib
 import json
 import re
-import shlex
 import tempfile
 import time
 import uuid
@@ -12,9 +11,8 @@ from pathlib import Path
 from rbox import runner
 from rbox.fleet import number
 from rbox.panel import server
-from rbox.panel.view import publication
+from rbox.panel.view import TRENDS, VISIBILITY, WINDOW, publication
 
-DAY = 86400
 
 
 def read(path: Path) -> dict[str, object]:
@@ -45,24 +43,33 @@ def definition(document: dict[str, object]) -> str:
 
 
 def update(panel_id: str, task: dict[str, object]) -> None:
+    """One observation that also renews the Watching deadline; a stale lease is taken over once."""
     data = (json.dumps(task, allow_nan=False) + "\n").encode()
-    result = runner.run(["hiboss", "panel", "update", panel_id], data=data)
+    command = ["hiboss", "panel", "update", panel_id, "--renew-for", str(VISIBILITY)]
+    result = runner.run(command, data=data)
     error = (result.stderr + result.stdout).decode(errors="replace")
     if result.code and "lease_conflict" in error:
-        command = takeover(error, panel_id)
-        runner.run(["hiboss", "panel", "state", panel_id]).check()
-        result = runner.run(command, data=data)
+        result = runner.run([*command, "--takeover-epoch", takeover(error)], data=data)
     result.check()
 
 
-def takeover(error: str, panel_id: str) -> list[str]:
-    for instruction in re.findall(r"`([^`]+)`", error):
-        command = shlex.split(instruction)
-        if (len(command) == 6 and command[:2] == ["hiboss", "panel"]
-                and command[2] in ("update", "stream") and command[3] == panel_id
-                and command[4] == "--takeover-epoch" and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_-]*", command[5])):
-            return command
-    raise RuntimeError(error.strip())
+def takeover(error: str) -> str:
+    """The live epoch the CLI names after a lease conflict; anything else is not followed."""
+    match = re.search(r"--takeover-epoch ([A-Za-z0-9_][A-Za-z0-9_-]*)\b", error)
+    if not match:
+        raise RuntimeError(error.strip())
+    return match.group(1)
+
+
+def ensure_session(register: bool) -> None:
+    """Reuse the CLI's stored session; register one only when doctor finds none.
+
+    Registering on every start created a new session per LaunchAgent restart."""
+    result = runner.run(["hiboss", "panel", "doctor"])
+    if register and result.code and "hook session-start" in (result.stderr + result.stdout).decode(errors="replace"):
+        runner.run(["hiboss", "hook", "session-start"]).check()
+        result = runner.run(["hiboss", "panel", "doctor"])
+    result.check()
 
 
 class Publisher:
@@ -73,11 +80,16 @@ class Publisher:
         self.cache = read(path)
         self.swept: str | None = None
 
-    def history(self, shared: str) -> list[float | None]:
-        values = self.cache.get("series", []) if self.cache.get("sharedBox") == shared else []
-        if not isinstance(values, list) or len(values) > 60:
-            raise ValueError("invalid panel history")
-        return [None if value is None else number(value) for value in values]
+    def trends(self) -> dict[str, list[float | None]]:
+        stored = self.cache.get("trends", {})
+        if not isinstance(stored, dict):
+            raise ValueError("invalid panel trends")
+        result: dict[str, list[float | None]] = {}
+        for key, values in stored.items():
+            if not isinstance(values, list) or len(values) > WINDOW:
+                raise ValueError("invalid panel trends")
+            result[key] = [None if value is None else number(value) for value in values]
+        return result
 
     def publish(self, task: dict[str, object], names: list[str], now: float) -> str:
         document = publication(task, names, self.interval, self.session)
@@ -97,26 +109,24 @@ class Publisher:
                                  "Replaced by a new card layout"])
             if "panel_ended" not in result.stderr.decode(errors="replace"):
                 result.check()
-            self.cache = {"series": self.cache.get("series"), "sharedBox": self.cache.get("sharedBox")}
+            self.cache = {"trends": self.cache["trends"]} if "trends" in self.cache else {}
         elif "panelId" in self.cache:
             raise ValueError("invalid cached panelId")
-        return self.new_panel(document, layout, now)
+        return self.new_panel(document, layout)
 
     def sweep(self, panel_id: str, published: bool = False) -> None:
         if published or self.swept != panel_id:
             server.sweep(panel_id, "rbox-fleet")
             self.swept = panel_id
 
-    def new_panel(self, document: dict[str, object], layout: str, now: float) -> str:
-        if "publication" not in self.cache:
+    def new_panel(self, document: dict[str, object], layout: str) -> str:
+        # A retry reuses the saved document and run id; a changed layout starts a new run.
+        if "publication" not in self.cache or self.cache.get("definition") != layout:
             self.cache.update({"publication": document, "runId": uuid.uuid4().hex,
                                "definition": layout})
             save(self.path, self.cache)
-        # Publication needs a resolved session; the LaunchAgent has no Claude session, so
-        # register one for this project before doctor unless the caller supplied an id.
-        if not self.session:
-            runner.run(["hiboss", "hook", "session-start"]).check()
-        runner.run(["hiboss", "panel", "doctor"]).check()
+        # Publication needs a resolved session; the LaunchAgent has no Claude session.
+        ensure_session(register=not self.session)
         with tempfile.TemporaryDirectory() as directory:
             document = Path(directory) / "panel.json"
             document.write_text(json.dumps(self.cache["publication"], allow_nan=False))
@@ -126,22 +136,17 @@ class Publisher:
         panel_id = receipt.get("panelId") if isinstance(receipt, dict) else None
         if not isinstance(panel_id, str) or not panel_id:
             raise RuntimeError("panel publication receipt has no panelId")
-        self.cache.update({"panelId": panel_id, "renewedAt": now,
-                           "layout": self.cache["publication"]})
+        self.cache.update({"panelId": panel_id, "layout": self.cache["publication"]})
         self.cache.pop("publication", None)
         save(self.path, self.cache)
         self.sweep(panel_id, published=True)
         return panel_id
 
-    def observe(self, task: dict[str, object], names: list[str], shared: str,
-                now: float | None = None) -> None:
+    def observe(self, task: dict[str, object], names: list[str], now: float | None = None) -> None:
         now = time.time() if now is None else now
         panel_id = self.publish(task, names, now)
-        renewed = number(self.cache.get("renewedAt", 0))
-        if now - renewed >= DAY:
-            runner.run(["hiboss", "panel", "renew", panel_id, "--ttl", str(DAY)]).check()
-            self.cache["renewedAt"] = now
-            save(self.path, self.cache)
         update(panel_id, task)
-        self.cache.update({"series": task["series"], "sharedBox": shared})
+        self.cache.update({"trends": {key: task[key] for key in TRENDS}})
+        for stale in ("series", "sharedBox"):
+            self.cache.pop(stale, None)
         save(self.path, self.cache)

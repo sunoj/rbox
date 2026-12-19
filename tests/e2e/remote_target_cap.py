@@ -6,6 +6,7 @@ import platform
 import unittest
 
 from remote_workflow import RemoteWorkflow
+from clean_support import ABOVE_FLOOR_KIB
 from process_support import FixtureCase
 
 
@@ -40,7 +41,7 @@ class RemoteTargetCap(FixtureCase):
         (incremental / "object").write_bytes(b"x" * 32768)
         (target / "debug/keep").write_text("reusable")
         df = self.tools / "df"
-        df.write_text('#!/bin/sh\nfree=20971520\n'
+        df.write_text(f'#!/bin/sh\nfree={ABOVE_FLOOR_KIB}\n'
                       'test ! -d "$HOME/.rbox/target/demo/debug/incremental" || free=1024\n'
                       'printf "Filesystem 1024-blocks Used Available Capacity Mounted on\\n'
                       'fixture 99999999 1 %s 1%% /\\n" "$free"\n')

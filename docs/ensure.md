@@ -93,7 +93,9 @@ Jobs and login profiles include all three tool directories on PATH; missing dire
 Remote access resolves identity and detects resets first. `run`, `exec`, `sync` and missing-task
 `resume` auto-ensure RESET only with an absent or owned writer record, rechecked under the lock.
 Ownership matches stamp, host, user, config hash and rbox revision; timestamps grant no authority.
-Owned stale stamps also auto-ensure. Present corrupt, old-format or foreign RESET records require
+Owned stale stamps also auto-ensure. A RESET box already carrying this client's exact stamp, recorded by
+another client, is adopted on next use from a live peer map: no bootstrap and no stamp or writer-record
+write, then the usual stale-device pruning and `after_ensure`. Present corrupt, old-format or foreign RESET records require
 explicit `rbox ensure <box>`; `list`, `status` and `pick` show `FOREIGN STAMP: run rbox ensure explicitly`.
 Allowed RESET/STALE labels say `auto-ensure on next use`; stale unrecorded stamps require explicit ensure.
 Resume checks the frozen stamp before fencing/uploading; see [delivery preconditions](../TASKS.md).

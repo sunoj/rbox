@@ -105,7 +105,7 @@ class CleanCliTests(unittest.TestCase):
     def test_list_state_column_carries_the_probe_outcome_per_box(self) -> None:
         barrier = threading.Barrier(2, timeout=2)
 
-        def probe(box: Box, peer: Peer, timeout: float) -> fleet.BoxStatus:
+        def probe(box: Box, peer: Peer, timeout: float, reset: bool) -> fleet.BoxStatus:
             if timeout == fleet.PROBE_TIMEOUT:
                 barrier.wait()
             if box.name == "box-a":
@@ -129,7 +129,7 @@ class CleanCliTests(unittest.TestCase):
             self.assertEqual(cli.free_column(fleet.probe(self.box, self.peers[0])),
                              "35.0GiB aaaa demo 42s unknown 2")
         self.assertEqual(execute.call_args_list[0].kwargs["timeout"], 10)
-        self.assertIn('df -Pk "$HOME"', execute.call_args_list[0].args[0])
+        self.assertIn('rbox_disk "$HOME"', execute.call_args_list[0].args[0])
         for output in (b"", b"-1", b"nan", b"1\n2"):
             with patch.object(Remote, "execute", return_value=runner.Result(0, output)):
                 with self.assertRaises(ValueError):

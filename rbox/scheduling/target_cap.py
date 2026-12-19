@@ -4,7 +4,7 @@ import shlex
 from pathlib import Path
 
 from rbox.slots.scripts import repository_source
-from rbox.scheduling import deletion
+from rbox.scheduling import deletion, space
 
 
 def walk_source() -> str:
@@ -21,7 +21,7 @@ def source(*, numbered: bool = False) -> str:
         targets = (head + "\n" + repository_source() +
                    "\nfrom functools import partial\nreclaim = partial(reclaim_with_leases, reclaim)\n" +
                    marker + tail)
-    return deletion.bundle() + walk_source() + targets
+    return deletion.bundle() + space.bundle() + walk_source() + targets
 
 
 def command(action: str, repo: str = "", cap_kib: int = 0, min_free_kib: int = 0, *,

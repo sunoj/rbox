@@ -17,7 +17,7 @@ from rbox.remote import Remote
 from rbox.resolver import resolve, status
 from rbox.state import State
 from rbox.ensure import ensure
-from rbox import clean, jobs, pick, transfer, scheduling, fleet, tasks, results, reachability, wake
+from rbox import clean, heal, jobs, pick, transfer, scheduling, fleet, tasks, results, reachability, wake
 from rbox.fleet_columns import age_column, free_column
 from rbox.tailscale import prune as tailscale
 from rbox import exec_result, job_cancel, peer_cache
@@ -131,6 +131,8 @@ def parser() -> argparse.ArgumentParser:
     restore.add_argument("box")
     restore.add_argument("--force", action="store_true", help="bootstrap even when the stamp matches")
     restore.add_argument("--lock-timeout", type=float, default=jobs.LOCK_TIMEOUT)
+    commands.add_parser("heal", help="ensure a reset box through its automatic path "
+                        "(pick and auto selection start this in the background)").add_argument("box")
     ssh = commands.add_parser(
         "ssh", help="interactive shell, or run a command on the box",
         description="With no command, open an interactive shell. A single argument is a remote "
@@ -262,6 +264,10 @@ def invoke(args: argparse.Namespace, command: list[str]) -> int:
                 if name not in boxes:
                     raise ValueError(f"Unknown box: {name}")
             return tailscale.prune([boxes[name] for name in names], args.dry_run)
+        if args.action == "heal":
+            if args.box not in boxes:
+                raise ValueError(f"Unknown box: {args.box}")
+            return heal.run(boxes[args.box])
         box = pick.select_box(args, boxes)
         wake.wake(box, args.action)
         return dispatch(args, Remote(box), command)

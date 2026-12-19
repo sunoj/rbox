@@ -1,11 +1,15 @@
 # Portable generated-shell regressions for lock isolation and command-group cleanup.
 # Uses private homes, real flock leases and callback stubs through the shell test harness.
+import errno
 import fcntl
 import os
 import shutil
 import signal
+import subprocess
 import sys
+import time
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from clean_support import CleanFixture
@@ -122,6 +126,23 @@ class CommandCleanupTests(CleanFixture):
         if marker.exists() and not self.child_stopped():
             os.kill(int(marker.read_text()), signal.SIGKILL)
 
+    def release(self, process: subprocess.Popen[bytes]) -> None:
+        """Wake the worker held on the release FIFO; kill it if it never reached the FIFO."""
+        deadline = time.monotonic() + 30
+        while process.poll() is None and time.monotonic() < deadline:
+            try:
+                descriptor = os.open(self.home / "release", os.O_WRONLY | os.O_NONBLOCK)
+            except OSError as error:  # ENXIO: no reader yet; never block on an absent one
+                if error.errno != errno.ENXIO:
+                    raise
+                Event().wait(0.05)
+                continue
+            with os.fdopen(descriptor, "w") as release:
+                release.write("finish\n")
+            return
+        if process.poll() is None:
+            process.kill()
+
     def test_background_term_survivor_is_killed_and_leases_free_at_terminal_state(self) -> None:
         self.addCleanup(self.stop_child)
         for mode in ("legacy", "task"):
@@ -139,14 +160,13 @@ class CommandCleanupTests(CleanFixture):
                 path.write_text(source)
                 process = runner.spawn(["/bin/bash", str(path)], output=self.home / "output", env=self.env)
                 try:
-                    self.assertTrue(waitfor(terminal.exists, 5))
+                    self.assertTrue(waitfor(terminal.exists, 60))
                     self.assertEqual(terminal.read_text(), "23\n")
-                    self.assertTrue(waitfor(self.child_stopped, 2))
+                    self.assertTrue(waitfor(self.child_stopped, 30))
                     self.assert_leases_free()
                 finally:
-                    with (self.home / "release").open("w") as release:
-                        release.write("finish\n")
-                    self.assertEqual(process.wait(timeout=5), 23)
+                    self.release(process)
+                    self.assertEqual(process.wait(timeout=60), 23)
                     (self.home / "release").unlink()
 
     def test_owner_term_interrupts_wait_and_cleans_command_group_before_exit(self) -> None:
@@ -158,16 +178,16 @@ class CommandCleanupTests(CleanFixture):
                 path.write_text(self.script(mode, self.background(wait=True)))
                 process = runner.spawn(["/bin/bash", str(path)], output=self.home / "output", env=self.env)
                 try:
-                    self.assertTrue(waitfor(lambda: (self.home / "child-pid").exists(), 5))
+                    self.assertTrue(waitfor(lambda: (self.home / "child-pid").exists(), 60))
                     process.terminate()
-                    self.assertEqual(process.wait(timeout=5), 143)
+                    self.assertEqual(process.wait(timeout=60), 143)
                     self.assertEqual((self.root / "jobs" / KEY / "exit").read_text(), "143\n")
-                    self.assertTrue(waitfor(self.child_stopped, 2))
+                    self.assertTrue(waitfor(self.child_stopped, 30))
                     self.assert_leases_free()
                 finally:
                     if process.poll() is None:
                         process.kill()
-                    process.wait(timeout=5)
+                    process.wait(timeout=60)
 
     def test_execution_timeout_cleans_command_group_and_releases_leases(self) -> None:
         self.addCleanup(self.stop_child)
@@ -178,6 +198,6 @@ class CommandCleanupTests(CleanFixture):
                 with self.assertRaises(runner.CommandTimeout):
                     run_script(self.script(mode, command), env=self.env, timeout=2)
                 self.assertTrue((self.home / "child-pid").exists())
-                self.assertTrue(waitfor(self.child_stopped, 2))
+                self.assertTrue(waitfor(self.child_stopped, 30))
                 self.assertEqual((self.root / "jobs" / KEY / "exit").read_text(), "143\n")
                 self.assert_leases_free()

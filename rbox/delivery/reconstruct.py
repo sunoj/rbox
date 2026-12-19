@@ -81,8 +81,7 @@ def reconstruct_payload(root: Path, key: str, expected: str, patch: Path,
     if not 0 < size <= api.MAX_PAYLOAD:
         raise ValueError('Task payload exceeds storage limit')
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if shutil.disk_usage(root).free < size * 4 + 8 * 1024 ** 2:
-        raise ValueError('Insufficient task staging capacity')
+    api.staging_capacity(root, size)
     with api.partial(root, key, expected, size, boundary=boundary) as package:
         if isinstance(package, dict):
             return package

@@ -117,6 +117,8 @@ exact frozen bytes, and its SHA-256 remains the payload identity. Previously fro
 
 For plain archives, `resume` offers up to four earlier accepted payload digests from the same
 repository, box, build user and authenticated node, newest first, with verified local archives.
+Locally, a finished task's frozen archive is kept for 24 hours, or while it is one of those four
+candidates; a group with no task submitted, observed or finished for seven days keeps none.
 When the box holds a candidate, the client computes deterministic copy/literal operations locally;
 no chunk signatures cross the network. The delta is saved as `delta-<base-digest>` beside the
 payload and staged remotely by its own SHA-256. Progress counts delta bytes. Before unpacking,

@@ -2,6 +2,74 @@
 <!-- Release source is the tagged Git checkout; runtime dependencies remain stdlib-only. -->
 # Changelog
 
+## 0.12.0 — 2026-12-19
+
+- Fleet card: published on HiBoss panel protocol v2 and catalog version 3. It shows box states as
+  a distribution, running jobs and the lowest free disk with 60-sample trends, free disk by box on a
+  log scale with low disk highlighted, and a table whose state pill carries the reason (why a box is
+  unreachable, what holds it, or which repositories are warm; at most three are named, the rest
+  counted). The host running the publisher is probed too. `panel.shared_box` is removed: free disk
+  by box covers every box. The publisher renews its card on each update instead of the removed
+  `panel renew`, no longer registers a session per restart, and installs as a systemd user unit on
+  Linux (`Restart=always`, `RestartSec=60`).
+
+- Capacity cleanup on a box without a task journal prints
+  `rbox: capacity cleanup skipped: no task journal yet` instead of exiting silently.
+
+- Colab: `rbox stop` first observes the runtime's unfinished tasks and pulls every finished task's
+  log into the local store, and names the tasks still unfinished. A completed task's log pulled to
+  its terminal size is served locally afterwards, so `rbox task-log` works after the runtime is gone
+  instead of failing with `box identity changed since acceptance`. Task outputs are not copied.
+
+- Colab: `ensure` retries an unclassified SSH master failure for 90 seconds after it allocates a
+  runtime, which can report READY before it accepts SSH. A failed CLI call names itself
+  (`Colab CLI new failed (exit code 1, HTTP 429)`, `... timed out after 600s`) instead of `Colab CLI
+  request failed`; vendor output is kept privately in `cli.err`, and ssh's own stderr from a failed
+  master start in `master.err`, beside `bridge.err`.
+
+- Local retention prunes the frozen payload of a `NOT_STARTED` task after 24 hours like other
+  completed tasks; before, it was kept forever although `resume` never redelivers such a task.
+
+- Free disk counts inodes: a filesystem with free blocks but no free inodes is full. `list`, `status`,
+  `pick`, admission, disk-pressure reclamation and durable delivery cap free blocks by what the free
+  inodes still hold at the filesystem's current average file size, so such a box is `LOW`, is not
+  picked, refuses deliveries with its free inode count, and its terminal task-work is reclaimed. The
+  free column reads `0.0GiB(inodes:0)` when inodes set the figure. An `ENOSPC` with free blocks now
+  says the filesystem ran out of inodes. A filesystem without an inode count (btrfs) is unaffected.
+  The reclamation loop changes, so every box needs `rbox ensure` once.
+
+- `rbox status`, `rbox list` and the fleet card run the read-only activity probe on a reset box too,
+  so it shows free disk, load and activity beside its `RESET` or `FOREIGN STAMP` label. The probe
+  records no identity and keeps the reset pending; if it fails, the stamp read decides the label as
+  before.
+
+- Fleet card: a box that answered its probe but whose environment stamp the publishing host does not
+  confirm (`RESET`, `STALE`, `FOREIGN STAMP`) now shows idle or busy, with that label before its
+  activity in the detail line, instead of `Unreachable`. The publishing host judges stamps with its
+  own config, which may lack the HiBoss secrets that make the stamps of boxes other clients ensured.
+
+- A reset box that another client already ensured to this client's exact stamp is adopted on next
+  use instead of showing `FOREIGN STAMP` until an explicit ensure: rbox records the new identity and
+  marks it ensured without a bootstrap or any stamp or writer-record write. Two clients sharing a fleet no
+  longer lock each other out after every VM replacement. A foreign record of any other stamp, a
+  corrupt record or a cached peer map still requires explicit `rbox ensure`.
+
+- Closing a result HTTPS connection on macOS no longer fails with `PermissionError` when its
+  `tailscale nc` child has already exited: macOS reports EPERM rather than ESRCH for a process
+  group whose members are exiting or exited but not yet reaped. Stopping a group now waits up to a
+  second for such an exit and raises only if a member is still alive.
+
+- Reset boxes heal themselves: `pick` and automatic selection for `run`, `sync` and `exec` rank a
+  reset box last and so never used it, leaving it in `RESET` until an explicit ensure. Selection now
+  starts a detached `rbox heal <box>` for each skipped box labelled `RESET: auto-ensure on next use`;
+  the heal is the box's ordinary next use, with the same ownership guards and stale-device pruning.
+  One heal runs at a time per box, and a failed heal waits 30 minutes before selection retries it.
+
+- Local task retention: a repository, box and build-user group with no task submitted, observed or
+  finished for seven days no longer keeps its four delta-base archives, so a finished task's frozen
+  payload in an idle group is removed by the usual 24-hour rule. The next submission of that
+  group uploads in full.
+
 ## 0.11.0 — 2026-12-03
 
 - Host keys: a Tailscale box may set `host_key = "follow"`. When its live SSH host keys include

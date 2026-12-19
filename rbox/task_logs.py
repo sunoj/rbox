@@ -1,15 +1,18 @@
 # Bounded log inspection retries and retryable CLI diagnostics.
-# Uses existing task transport classification and pending exit-code convention.
+# Uses existing task transport classification and pending exit-code convention. A completed task's
+# log pulled to its terminal size is marked complete and then served locally, without the box.
 import sys
 import base64
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import time
 
 from rbox import runner
 from rbox.remote import Remote
+from rbox.tasks.files import durable_write
 from rbox.tasks.model import wait_code
 
 
@@ -80,6 +83,8 @@ def collect_log(key: str) -> bytes:
         if record.state in ("SUCCEEDED", "FAILED", "NOT_STARTED", "CANCELLED") and \
                 path.with_name("result-receipt.json").exists():
             return pushed_log(path)
+        if record.state in ("SUCCEEDED", "FAILED", "NOT_STARTED", "CANCELLED") and complete(path):
+            return path.read_bytes()
         if not record.binding:
             if record.state in ("SUCCEEDED", "FAILED", "NOT_STARTED", "UNKNOWN", "CANCELLED"):
                 raise ValueError("terminal log has no receipt or remote binding")
@@ -90,6 +95,16 @@ def collect_log(key: str) -> bytes:
         if client.changed_identity(remote, record):
             print(f"rbox: {client.journal().get(key).detail}", file=sys.stderr)
         return path.read_bytes()
+
+
+def complete(path: Path) -> bool:
+    """The pulled log matches the terminal size and digest recorded when its pull finished."""
+    try:
+        marker = json.loads(path.with_name("collected.complete").read_text())
+        data = path.read_bytes()
+    except (OSError, ValueError):
+        return False
+    return marker == {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
 def pull_log(remote: Remote, key: str, path: Path) -> None:
@@ -120,3 +135,7 @@ def pull_log(remote: Remote, key: str, path: Path) -> None:
             os.fsync(output.fileno())
             if len(data) < 65536:
                 break
+    if expected is not None and path.stat().st_size == expected:
+        data = path.read_bytes()
+        marker = json.dumps({"size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+        durable_write(path.with_name("collected.complete"), marker.encode())

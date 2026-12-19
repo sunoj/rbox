@@ -9,7 +9,7 @@ import subprocess
 import time
 from unittest.mock import Mock, patch
 
-from clean_support import CleanFixture
+from clean_support import ABOVE_FLOOR_KIB, CleanFixture
 from process_support import waitfor
 from rbox import config, job_cancel, jobs, scheduling
 from rbox.scheduling import cancellation
@@ -102,9 +102,9 @@ class CancelPhases(CleanFixture):
 
     def test_real_admission_reclaims_stale_checkout_before_job_creation(self) -> None:
         stale = self.directory("work/other/stale", checkout=True)
-        # Pin the probe above the 10 GiB floor; the host disk must not decide admission.
+        # Pin the probe above the default floor; the host disk must not decide admission.
         self.tool("df", "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n"
-                  "fixture 99999999 1 20971520 1%% /\\n'\n")
+                  f"fixture 99999999 1 {ABOVE_FLOOR_KIB} 1%% /\\n'\n")
         # Stop immediately after admission; no worker or placeholder job is needed.
         source = self.source()
         boundary = source.index("trap ':' TERM INT", source.index("rbox_run /bin/bash <<"))

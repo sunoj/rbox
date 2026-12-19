@@ -32,7 +32,8 @@ _Classification = Literal["timeout", "connection reset", "offline", "unreachable
 def endpoint(operation: str, record: Record, *arguments: str) -> str:
     source = Path(__file__).with_name("receive.py").read_text()
     admission = "\n".join((Path(__file__).parent.parent / name).read_text() for name in
-                          ("idle_read.py", "launcher/environment.py", "store_identity.py",
+                          ("scheduling/space.py",
+                           "idle_read.py", "launcher/environment.py", "store_identity.py",
                            "observation_state.py",
                            "delivery/markers.py", "delivery/delta.py", "delivery/bases.py",
                            "delivery/reconstruct.py", "delivery/admission.py", "delivery/fence.py",

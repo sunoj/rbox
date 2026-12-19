@@ -190,24 +190,24 @@ def ensure(remote: Remote, force: bool = False, lock_timeout: float | None = Non
     sample = reachability.probe(remote, ensure_probe(remote.box, expected, force),
                                 timeout=REMOTE_TIMEOUT + lock_timeout, admin=True)
     raise_if_lock_timeout(sample.result, lock_timeout)
-    actual = sample.check()
+    value = sample.check().stdout.decode().strip()
     print(f"{remote.box.name}: reachability ok (probe age {sample.age_s:.1f}s)")
     if remote.automatic_ensure:
         remote.check_automatic()
     remote.state = State(remote.box.name)
-    if remote.automatic_ensure:
-        check_stamp_owner(remote, actual.stdout.decode().strip(), expected)
-    force = force or remote.state.data.get("reset_pending") is True
-    if peer_cache.ensure_noop(remote, not force and actual.stdout.decode().strip() == expected):
+    # Adopting another client's identical environment after a reset writes nothing to the box.
+    adopted = remote.automatic_ensure and policy.adoptable(remote, value, expected)
+    if remote.automatic_ensure and not adopted:
+        check_stamp_owner(remote, value, expected)
+    force = force or (remote.state.data.get("reset_pending") is True and not adopted)
+    if peer_cache.ensure_noop(remote, not force and value == expected):
         return 0
-    if not force and actual.stdout.decode().strip() == expected:
+    if not force and value == expected:
         print(f"{remote.box.name}: already ensured (no-op)")
     else:
         wrapper = bootstrap(remote.box, expected, force, node=node is not None,
-                            lock_timeout=lock_timeout, installed=components(remote.box, node),
-                            accepted=actual.stdout.decode().strip(),
-                            writer_guard=policy.guard(remote, expected, actual.stdout.decode().strip())
-                            if remote.automatic_ensure else "")
+                            lock_timeout=lock_timeout, installed=components(remote.box, node), accepted=value,
+                            writer_guard=policy.guard(remote, expected, value) if remote.automatic_ensure else "")
         command, data = (shell.framed(wrapper) if node else ("bash -s", wrapper))
         if node:
             data += hiboss.payload(node)

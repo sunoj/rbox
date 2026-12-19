@@ -3,7 +3,7 @@
 import shlex
 from pathlib import Path
 
-from rbox.scheduling import deletion, target_cap
+from rbox.scheduling import deletion, space, target_cap
 from rbox.slots.scripts import repository_source
 
 
@@ -22,7 +22,7 @@ def reclamation_source(directory: Path, legacy: bool) -> str:
 def helper(*, legacy: bool = True) -> str:
     directory = Path(__file__).resolve().parents[1] / "scheduling"
     task_source = Path(__file__).with_name("task_work.py").read_text()
-    source = (deletion.bundle() + target_cap.walk_source() +
+    source = (deletion.bundle() + space.bundle() + target_cap.walk_source() +
               "clean = types.ModuleType('rbox.clean')\n"
               "sys.modules[clean.__name__] = clean\n"
               "task_work = types.ModuleType('rbox.clean.task_work')\n"
